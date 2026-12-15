@@ -691,7 +691,7 @@ export function PortalApp() {
       {networkTarget ? (
         <NetworkModal instance={networkTarget} onClose={() => setNetworkTarget(null)} />
       ) : null}
-      <TokenModal open={tokensOpen} onClose={() => setTokensOpen(false)} />
+      <TokenModal open={tokensOpen} onClose={() => setTokensOpen(false)} mode={user?.portal_mode || "apps"} />
       <DeveloperDocsModal
         open={docsOpen}
         onClose={() => setDocsOpen(false)}
@@ -744,7 +744,7 @@ export function PortalApp() {
   );
 }
 
-function PortalShell({ children }: { children: ReactNode }) {
+export function PortalShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-edge bg-ink-900/80 backdrop-blur-xl">
@@ -753,7 +753,7 @@ function PortalShell({ children }: { children: ReactNode }) {
             <PoolMark />
             <div>
               <div className="display-title text-[15px] font-semibold tracking-wide text-white">RESOURCE PORTAL</div>
-              <div className="text-[9px] uppercase tracking-[0.22em] text-slate-500">RDS Supabase · 使用者门户</div>
+              <div className="text-[9px] uppercase tracking-[0.22em] text-slate-500">RDS Supabase For Platforms · 使用者门户</div>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -764,7 +764,7 @@ function PortalShell({ children }: { children: ReactNode }) {
       </header>
       <main className="mx-auto max-w-[1440px] px-4 py-6 lg:px-8">{children}</main>
       <footer className="mx-auto flex max-w-[1440px] items-center justify-between px-4 py-4 text-[10px] text-slate-600 lg:px-8">
-        <span>RDS Supabase Resource Portal</span>
+        <span>RDS Supabase For Platforms · Resource Portal</span>
         <span className="mono">self-service · no cloud credentials</span>
       </footer>
     </div>
@@ -1226,7 +1226,15 @@ function CodeBlock({ label, code, onCopy }: { label: string; code: string; onCop
   );
 }
 
-function TokenModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function TokenModal({
+  open,
+  onClose,
+  mode = "apps",
+}: {
+  open: boolean;
+  onClose: () => void;
+  mode?: "sites" | "apps";
+}) {
   const { push } = useToast();
   const [tokens, setTokens] = useState<PlatformToken[]>([]);
   const [loading, setLoading] = useState(false);
@@ -1298,14 +1306,24 @@ function TokenModal({ open, onClose }: { open: boolean; onClose: () => void }) {
     }
   };
 
-  const scopeLabels: Record<string, string> = {
-    "instances:read": "查看实例",
-    "instances:apply": "申请实例",
-    "instances:release": "归还实例",
-    "credentials:read": "读取连接密钥",
-    "network:read": "查看网络白名单",
-    "network:write": "修改网络白名单",
-  };
+  const scopeLabels: Record<string, string> =
+    mode === "sites"
+      ? {
+          "instances:read": "查看站点",
+          "instances:apply": "创建/部署/编辑站点",
+          "instances:release": "归还实例（站点模式不需要）",
+          "credentials:read": "读取部署密钥",
+          "network:read": "查看网络（站点模式不需要）",
+          "network:write": "修改网络（站点模式不需要）",
+        }
+      : {
+          "instances:read": "查看实例",
+          "instances:apply": "申请实例",
+          "instances:release": "归还实例",
+          "credentials:read": "读取连接密钥",
+          "network:read": "查看网络白名单",
+          "network:write": "修改网络白名单",
+        };
 
   return (
     <Modal
@@ -1455,11 +1473,21 @@ function TokenModal({ open, onClose }: { open: boolean; onClose: () => void }) {
         </div>
 
         <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
-          CLI 示例：<span className="mono text-slate-400">poolctl regions</span> ·{" "}
-          <span className="mono text-slate-400">
-            poolctl apply --region cn-chengdu --mode shared --app my-app --wait
-          </span>{" "}
-          · <span className="mono text-slate-400">poolctl connect my-app --env</span>
+          {mode === "sites" ? (
+            <>
+              CLI 示例：<span className="mono text-slate-400">poolctl sites</span> ·{" "}
+              <span className="mono text-slate-400">poolctl site-create --name 员工问卷</span> ·{" "}
+              <span className="mono text-slate-400">poolctl site-context 员工问卷 --env</span>
+            </>
+          ) : (
+            <>
+              CLI 示例：<span className="mono text-slate-400">poolctl regions</span> ·{" "}
+              <span className="mono text-slate-400">
+                poolctl apply --region cn-chengdu --mode shared --app my-app --wait
+              </span>{" "}
+              · <span className="mono text-slate-400">poolctl connect my-app --env</span>
+            </>
+          )}
         </div>
       </div>
     </Modal>

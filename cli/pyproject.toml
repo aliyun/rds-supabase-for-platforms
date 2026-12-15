@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rds-supabase-poolctl"
 version = "0.1.0"
-description = "CLI for RDS Supabase resource portal users"
+description = "CLI for RDS Supabase For Platforms resource portal users"
 readme = "README.md"
 license = {text = "Apache-2.0"}
-authors = [{name = "RDS Supabase Pool contributors"}]
+authors = [{name = "RDS Supabase For Platforms contributors"}]
 requires-python = ">=3.9"
 dependencies = []
 

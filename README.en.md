@@ -1,8 +1,8 @@
-# RDS Supabase Pool Console
+# RDS Supabase For Platforms
 
 [中文](README.md) | English
 
-RDS Supabase Pool Console is an experimental control plane for pre-warming Supabase instances into a cold pool and allocating them on demand. Instances are created in the background, frozen in the pool and woken up when an application requests one, avoiding the wait of creating an instance from scratch.
+RDS Supabase For Platforms is an experimental control plane for pre-warming Supabase instances into a cold pool and allocating them on demand. Instances are created in the background, frozen in the pool and woken up when an application requests one, avoiding the wait of creating an instance from scratch.
 
 ![Admin console in mock mode](docs/images/dashboard-mock.png)
 
@@ -25,9 +25,10 @@ RDS Supabase Pool Console is an experimental control plane for pre-warming Supab
 - PostgreSQL tags can be set at creation and fully synchronized for existing single and shared PGs.
 - Users can view Studio and Agent Runtime URLs; Studio credentials are generated per instance with audited reveal and return-time initialization.
 - Application metadata (name, description, owner, space) is stored independently from resource instances; descriptions are editable.
-- Per-user quotas and personal spaces: `per_app` is unlimited by default with an optional quota; `per_space` provides a logical allowance, one app per instance, and expansion requests with admin approval.
-- Suspected-idle reminders based on portal activity, delivered to DingTalk through an outbox; no automatic reclaim, and users can mark an app as active.
-- Agent deployment entry: a deploy-context API plus the `pool-supabase-deploy` skill lets agents fetch endpoints and keys with a PAT, then reuse `rds-supabase-builder` for DDL, RLS and Edge Functions.
+- Site mode and App mode: `portal_mode` selects one long-lived mode per user with no cross-mode resource migration. In `sites` mode users only see sites; each site maps to one Edge Function, one isolated database schema and one isolated storage bucket, with hidden resource groups packed up to 5 sites each. Disable uses a function source snapshot; deleting the last site archives the hidden group and returns its instance. `apps` mode keeps and continues iterating the existing app/instance experience.
+- Per-user quotas and personal spaces: `per_app` is unlimited by default with an optional quota; `per_space` provides a logical allowance, one app per instance, and expansion requests with admin approval. Site mode defaults to `per_space` and also supports `per_app`.
+- Suspected-idle reminders based on portal activity, delivered to DingTalk through an outbox; no automatic reclaim, and users can mark an app/site as active.
+- Agent deployment entry: a site/app deploy-context API plus the `pool-supabase-deploy` skill lets agents fetch endpoints and keys with a PAT, then reuse `rds-supabase-builder` for DDL, RLS and Edge Functions inside the site's isolated schema/storage namespace.
 
 ## Architecture
 
@@ -58,7 +59,7 @@ Prerequisites:
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.5"
+export POOL_UI_RELEASE_TAG="v0.1.6"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<strong-password>"
@@ -74,7 +75,7 @@ export DINGTALK_SECRET="SEC..."   # required only for a signed robot
 ./edge/bootstrap.sh
 ```
 
-> Release mode requires `pool-ui-v0.1.5.ts` and its `.sha256` to be uploaded to the corresponding GitHub Release.
+> Release mode requires `pool-ui-v0.1.6.ts` and its `.sha256` to be uploaded to the corresponding GitHub Release.
 > For development or before a release exists, use `DEPLOY_UI=source ./edge/bootstrap.sh` (requires Node/npm).
 > To update the API only, use `DEPLOY_UI=0 ./edge/bootstrap.sh`.
 
@@ -101,7 +102,7 @@ There is no need to rerun `bootstrap.sh` on an existing instance. With `edge/.bo
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 ./edge/upgrade.sh
 ```
 
@@ -111,7 +112,7 @@ Without `.bootstrap.env`, provide the instance name, region and AK/SK:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -124,7 +125,7 @@ If the existing `WORKER_TOKEN` is unavailable, there is no need to recover it. R
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -165,22 +166,42 @@ poolctl release my-app --yes --wait
 `space` is only available to `per_space` accounts; `per_app` accounts receive
 "personal space not enabled".
 
+Site mode (`portal_mode=sites`) uses site commands:
+
+```bash
+poolctl sites
+poolctl site-create --name "Employee survey" --description "Collect feedback"
+poolctl site-context "Employee survey" --env
+poolctl site-describe "Employee survey" --text "Updated description"
+poolctl site-mark-active "Employee survey"
+poolctl site-disable "Employee survey" --wait
+poolctl site-enable "Employee survey" --wait
+poolctl site-delete "Employee survey" --yes --wait
+```
+
 ### Agent deployment skill
 
-The portal's Deploy entry generates an agent prompt. The companion skill lives
-in `skills/pool-supabase-deploy`: it fetches `deploy-context` with a PAT and
-reuses `rds-supabase-builder` (`run_sql.py`, `functions.py`, `verify_rls.py`).
-Install both skills for the agent and set `POOL_DEPLOY_URL` and
-`POOL_DEPLOY_TOKEN` in its environment; never commit the token.
+The portal generates a mode-specific agent prompt. The companion skill lives in
+`skills/pool-supabase-deploy`: in `sites` mode `fetch_site_context.py` performs
+lookup/create/overwrite and fetches the site context (schema, bucket, function
+slug), then `report_site_deployed.py` marks deployment complete; in `apps` mode
+`fetch_deploy_context.py` is used. Both reuse `rds-supabase-builder`
+(`run_sql.py`, `functions.py`, `verify_rls.py`). Install both skills for the
+agent and set `POOL_DEPLOY_URL` and `POOL_DEPLOY_TOKEN` in its environment;
+never commit the token.
+
+Site mode enables public access by default and does not expose a per-site
+network switch. New sites use the admin defaults under Settings → Site mode
+defaults. App mode keeps the existing app/instance and allowlist flow.
 
 Run:
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.5
+  ./scripts/build-skill-release.sh v0.1.6
 ```
 
-This produces `pool-supabase-deploy-v0.1.5.zip` and its `.sha256`. The archive
+This produces `pool-supabase-deploy-v0.1.6.zip` and its `.sha256`. The archive
 contains both `pool-supabase-deploy` and `rds-supabase-builder`. UI builds stage
 the same package under `frontend/public/skills/`, so `pool-ui` can serve it
 same-origin. The portal keeps "copy deployment prompt" as the primary action

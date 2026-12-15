@@ -19,7 +19,7 @@ The deployment script does not create the control-plane instance.
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.5"
+export POOL_UI_RELEASE_TAG="v0.1.6"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<strong-password>"
@@ -51,7 +51,7 @@ performs a health check.
 ### UI deployment modes
 
 Customer deployments use a prebuilt GitHub Release artifact and do not require
-Node/npm. The corresponding release must contain `pool-ui-v0.1.5.ts` and its
+Node/npm. The corresponding release must contain `pool-ui-v0.1.6.ts` and its
 `.sha256`; the script verifies the checksum and aborts on mismatch.
 
 For source development or release building, use `DEPLOY_UI=source` (requires
@@ -65,13 +65,13 @@ To update only the API, use `DEPLOY_UI=0`. Build release assets with:
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-ui-release.sh v0.1.5
+  ./scripts/build-ui-release.sh v0.1.6
 ```
 
 Providing the builder package stages the complete skill archive under
 `frontend/public/skills/` so `pool-ui` can serve it same-origin. Without it the
 UI still builds normally, but the portal hides the optional download entry.
-Then upload `edge/.build/release/pool-ui-v0.1.5.ts` and `.sha256` to the
+Then upload `edge/.build/release/pool-ui-v0.1.6.ts` and `.sha256` to the
 corresponding GitHub Release. `POOL_UI_RELEASE_REPO` and
 `POOL_UI_RELEASE_URL` can override the default download location.
 
@@ -79,10 +79,10 @@ Package the agent deployment skill separately:
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.5
+  ./scripts/build-skill-release.sh v0.1.6
 ```
 
-Upload `pool-supabase-deploy-v0.1.5.zip` and `.sha256`. The archive contains
+Upload `pool-supabase-deploy-v0.1.6.zip` and `.sha256`. The archive contains
 both `pool-supabase-deploy` and `rds-supabase-builder`, with no keys or
 instance addresses. For `DEPLOY_UI=source`, set the same variable to enable the
 portal's optional complete-package download; otherwise the entry is hidden.
@@ -101,7 +101,7 @@ portal's optional complete-package download; otherwise the entry is hidden.
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 ./edge/upgrade.sh
 ```
 
@@ -112,16 +112,23 @@ need to be invoked by customers.
 
 To keep the UI settings saved in `.bootstrap.env`, you can also run
 `./edge/upgrade.sh` directly, or change `POOL_UI_RELEASE_TAG` in that file to
-`v0.1.5`.
+`v0.1.6`.
 
-v0.1.5 upgrade notes:
+v0.1.6 upgrade notes:
 
-- The first request migrates the schema automatically: adds `spaces`, `applications`, `application_profiles`, `space_expansion_requests`, and new columns on users, instances and applications.
-- Existing instances are backfilled into `applications` by `owner + lower(app_name)` and receive `bound_app_id`. Back up the control database before upgrading.
-- `upgrade.sh` redeploys `pool-notifier` and re-hooks the watchdog so both `idle_reminder_outbox` and `alert_outbox` trigger delivery.
-- Idle reminders are enabled by default (14-day threshold, 7-day repeat). Without `DINGTALK_WEBHOOK` rows are queued but not sent.
-- `per_space -> per_app` is not automatic: return space instances, delete resources that should not be kept, archive the space, switch `allocation_mode` in the control database, and clear `space_id` references.
-- The agent deployment skill lives in `skills/pool-supabase-deploy` and depends on `rds-supabase-builder`.
+- The first request migrates automatically: adds `sites` and `site_function_snapshots`, plus `platform_users.portal_mode` and `applications.kind`. Existing users with app resources are backfilled to `portal_mode=apps`, other users to `sites`; existing apps stay `kind=app` with no app/site migration.
+- New users default to `sites` + `per_space`; admins can change `portal_mode` when creating or editing users. Site mode also supports `per_app` (`instance_quota=0` is unlimited; exhausted quotas ask the user to contact an admin).
+- After upgrading, configure the default region, pool mode and sites-per-group limit under Settings → Site mode defaults. Site mode uses public access by default.
+- Site creation/deletion makes the control-plane worker call the instance's public SQL, Function management and Storage APIs. The default pool must allow public access (`network_policy.allow_public_access=true`), and the control plane must be able to reach the instance's public HTTPS domain.
+- Single-tenant instances update the `authenticator` role's `pgrst.db_schemas` directly. Shared-pool instances use prefixed roles such as `ra_supabase_<id>_authenticator`; the platform superuser must grant the following minimal privileges first (do **not** grant `CREATEROLE` to the tenant admin):
+
+  ```sql
+  GRANT SET ON PARAMETER "pgrst.db_schemas" TO ra_supabase_<id>_authenticator;
+  GRANT ra_supabase_<id>_authenticator TO ra_supabase_<id>_admin
+    WITH ADMIN TRUE, SET TRUE, INHERIT FALSE;
+  ```
+
+  With these grants, the control plane falls back to a transactional `SET LOCAL ROLE` update when direct `ALTER ROLE` is denied; without them, site create/delete fails with `permission denied to alter role`.
 
 ### 5.2 Without edge/.bootstrap.env
 
@@ -130,7 +137,7 @@ and AK/SK:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -148,7 +155,7 @@ instance lookup:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 SUPABASE_URL="https://<domain>" \
 SUPABASE_SERVICE_KEY="<service-key>" \
 WORKER_TOKEN="<existing worker token>" \
@@ -166,7 +173,7 @@ re-hooks the scheduler:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \

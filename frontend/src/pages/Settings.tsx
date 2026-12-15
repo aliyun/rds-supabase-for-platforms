@@ -31,6 +31,7 @@ import type {
   PgInstance,
   PreflightResult,
   SetupJob,
+  SiteDefaults,
   VSwitch,
   Vpc,
 } from "../lib/types";
@@ -39,7 +40,7 @@ import { Badge, Button, Card, Field, Input, Progress, Select, StatusBadge, Tabs,
 type MetadataTab = "existing" | "manual" | "create";
 
 export function SettingsPage() {
-  const { overview, refreshAll, refreshing, lastUpdated } = useAppData();
+  const { overview, refreshAll, refreshing, lastUpdated, regions } = useAppData();
   const { push } = useToast();
   const initialized = useRef(false);
   const settings = overview?.settings;
@@ -79,6 +80,12 @@ export function SettingsPage() {
   const [idleConfig, setIdleConfig] = useState<IdleReminderConfig | null>(null);
   const [idleSaving, setIdleSaving] = useState(false);
   const [idleScanning, setIdleScanning] = useState(false);
+  const [siteDefaults, setSiteDefaults] = useState<SiteDefaults>({
+    region_id: "",
+    pool_mode: "shared",
+    max_sites_per_application: 5,
+  });
+  const [siteDefaultsSaving, setSiteDefaultsSaving] = useState(false);
 
   const metadata: MetadataStatus | undefined = overview?.database;
 
@@ -94,6 +101,7 @@ export function SettingsPage() {
     setMetaDatabase(settings.metadata_pg?.database || "rds_pool_console");
     setMetaUser(settings.metadata_pg?.username || "postgres");
     setMetaSsl(settings.metadata_pg?.sslmode ?? "require");
+    if (settings.site_defaults) setSiteDefaults(settings.site_defaults);
   }, [settings]);
 
   useEffect(() => {
@@ -393,6 +401,19 @@ export function SettingsPage() {
     }
   };
 
+  const saveSiteDefaults = async () => {
+    setSiteDefaultsSaving(true);
+    try {
+      await api.updateSettings({ site_defaults: siteDefaults });
+      push("success", "站点模式默认配置已保存");
+      await refreshAll();
+    } catch (error) {
+      push("error", error instanceof Error ? error.message : String(error));
+    } finally {
+      setSiteDefaultsSaving(false);
+    }
+  };
+
   const effectiveMode = overview?.cloud_mode ?? "mock";
 
   return (
@@ -544,6 +565,68 @@ export function SettingsPage() {
           </div>
         </Card>
       ) : null}
+
+      <Card className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SectionTitle
+            icon={<Globe2 size={15} />}
+            title="站点模式默认配置"
+            subtitle="站点模式自动创建资源时使用；站点默认开放公网访问"
+          />
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Save size={12} />}
+            loading={siteDefaultsSaving}
+            onClick={() => void saveSiteDefaults()}
+          >
+            保存站点配置
+          </Button>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Field label="默认地域" hint="站点模式不向用户展示地域选择">
+            <Select
+              value={siteDefaults.region_id}
+              onChange={(event) => setSiteDefaults({ ...siteDefaults, region_id: event.target.value })}
+            >
+              <option value="">请选择默认地域</option>
+              {regions.map((item) => (
+                <option key={item.region_id} value={item.region_id}>
+                  {item.name && item.name !== item.region_id ? `${item.name} (${item.region_id})` : item.region_id}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="默认池模式" hint="默认资源池必须允许公网访问">
+            <Select
+              value={siteDefaults.pool_mode}
+              onChange={(event) =>
+                setSiteDefaults({ ...siteDefaults, pool_mode: event.target.value as "single" | "shared" })
+              }
+            >
+              <option value="shared">多租共享池 · shared</option>
+              <option value="single">单租户池 · single</option>
+            </Select>
+          </Field>
+          <Field label="每组最多站点数" hint="受实例 Edge Function 上限约束，默认 5">
+            <Input
+              type="number"
+              min={1}
+              max={5}
+              value={siteDefaults.max_sites_per_application}
+              onChange={(event) =>
+                setSiteDefaults({
+                  ...siteDefaults,
+                  max_sites_per_application: Math.max(1, Math.min(5, Number(event.target.value) || 5)),
+                })
+              }
+            />
+          </Field>
+        </div>
+        <div className="mt-3 rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+          站点模式创建站点时优先复用已有的隐藏资源组；容量不足时按此默认地域和池模式自动准备资源。用户侧不展示地域、池、应用或实例概念。
+        </div>
+      </Card>
 
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -144,6 +144,13 @@ All routes below require an admin session unless noted.
 | GET    | `/idle-reminders/config` | Read suspected-idle reminder settings |
 | PUT    | `/idle-reminders/config` | Update enabled flag, `idle_days` and `repeat_days` |
 | POST   | `/idle-reminders/scan` | Run an immediate scan (also runs periodically in the worker) |
+| GET    | `/admin/sites` | Global site list with owner, hidden resource group, instance, schema and bucket |
+| POST   | `/admin/sites/:id/disable` | Queue disable (source snapshot + delete function) |
+| POST   | `/admin/sites/:id/enable` | Queue enable from the latest function snapshot |
+| DELETE | `/admin/sites/:id` | Queue hard delete of function, schema and bucket |
+
+Settings (`GET/PUT /settings`) include `site_defaults`:
+`{ region_id, pool_mode, max_sites_per_application }` for site-mode auto provisioning.
 
 `per_space -> per_app` is intentionally blocked without `force_per_app: true`; follow the manual runbook in [deployment.md](deployment.md).
 
@@ -184,6 +191,17 @@ Portal endpoints are available both under `/portal/*` for session cookies and
 | GET      | `/v1/portal/tasks/:id`               | Task status                                     |
 | GET/POST | `/v1/portal/tokens`                  | List or create PATs                             |
 | DELETE   | `/v1/portal/tokens/:id`              | Revoke a PAT                                    |
+| GET      | `/v1/portal/sites`                   | Site-mode site list and site quota (requires `portal_mode=sites`) |
+| GET      | `/v1/portal/sites/lookup?name=`      | Check whether a site name already exists        |
+| POST     | `/v1/portal/sites`                   | Create a site and auto-provision/reuse hidden resources; requires `instances:apply` |
+| GET      | `/v1/portal/sites/:id`               | Site detail                                     |
+| PATCH    | `/v1/portal/sites/:id`               | Update site description; name is immutable      |
+| GET      | `/v1/portal/sites/:id/deploy-context` | Site deploy context with isolated schema/bucket/function; PAT only |
+| POST     | `/v1/portal/sites/:id/mark-active`   | Reset the idle clock for the site's resource group |
+| POST     | `/v1/portal/sites/:id/report-deployed` | Mark a site deployment complete (`active`)    |
+| POST     | `/v1/portal/sites/:id/disable`       | Queue snapshot + function removal               |
+| POST     | `/v1/portal/sites/:id/enable`        | Queue snapshot restore                          |
+| DELETE   | `/v1/portal/sites/:id`               | Hard-delete site resources; last site archives and returns the hidden group |
 
 ## Allocation modes, applications and idle reminders
 
@@ -194,6 +212,9 @@ Portal endpoints are available both under `/portal/*` for session cookies and
 - `application_profiles` is an EAV extension table reserved for future fields; v0.1.5 does not expose arbitrary profile editing.
 - Suspected-idle scanning only considers `InUse` instances and portal activity. Candidates produce `idle_reminder_outbox` rows delivered by `pool-notifier` to DingTalk; no automatic stop or reclaim happens. Users can reset the clock with `mark-active`.
 - `deploy-context` is restricted to PATs (browser cookies are rejected) and returns `supabase_url`, `anon_key` and `service_key`. Every call is audited. Pair it with the `skills/pool-supabase-deploy` skill and `rds-supabase-builder`.
+- `portal_mode` is `sites` or `apps` (one mode per user, no cross-mode resource migration). New users default to `sites` + `per_space`; admins choose at creation. `apps` keeps all existing application APIs.
+- Site mode: one site = one Edge Function (`function_slug`) + one schema (`site_<id>`) + one bucket (`site-<id>`). Control plane creates/reuses a hidden `kind=site_group` application with max 5 sites; creating the 6th site allocates a new hidden group. Site network is public by default. Disable snapshots the function (`site_function_snapshots`) then deletes it; enable restores the latest snapshot and config. Delete hard-deletes function/schema/bucket, and when it is the last site in a `site_group`, archives the group and queues `release` with `unreserve=true` to clear owner/space/app binding and free quota.
+- Site quota display: `per_space` shows `used_sites / (max_instances × max_sites_per_application)` plus expansion requests; `per_app` with `instance_quota=0` is unlimited, otherwise shows used/quota×5 and asks the user to contact an admin when exhausted (no per-user expansion request).
 
 ## Supabase network allowlist
 

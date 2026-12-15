@@ -1,6 +1,58 @@
 export type CloudMode = "real" | "mock";
 export type PoolMode = "single" | "shared";
 export type NetworkMode = "restricted" | "public";
+export type PortalMode = "sites" | "apps";
+
+export interface SiteDefaults {
+  region_id: string;
+  pool_mode: PoolMode;
+  max_sites_per_application: number;
+}
+
+export interface SiteInfo {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  function_slug: string;
+  schema_name: string;
+  storage_bucket: string;
+  storage_prefix: string;
+  url: string;
+  public_url: string;
+  space_id?: string | null;
+  error?: string;
+  last_deployed_at?: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface SiteQuota {
+  allocation_mode: AllocationMode;
+  space?: SpaceBrief | null;
+  max_sites_per_application: number;
+  used_sites: number;
+  limit: number | null;
+  remaining: number | null;
+  unlimited: boolean;
+  exhausted: boolean;
+  groups: QuotaInfo;
+  expansion_available: boolean;
+}
+
+export interface AdminSite extends SiteInfo {
+  owner_user_id: string;
+  owner_username?: string | null;
+  owner_display_name?: string | null;
+  application_id: string;
+  application_name?: string | null;
+  application_kind?: string;
+  instance_id?: string | null;
+  instance_status?: string | null;
+  region_id?: string | null;
+  mode?: PoolMode | null;
+  deleted_at?: string | null;
+}
 
 export interface PgTag {
   key: string;
@@ -95,6 +147,7 @@ export interface Settings {
   mode: string;
   metadata_pg: MetadataPgSettings;
   pool: PoolSettings;
+  site_defaults?: SiteDefaults;
 }
 
 export interface MetadataStatus {
@@ -307,12 +360,14 @@ export interface PlatformUser {
   display_name: string;
   role: PlatformRole;
   enabled: boolean;
+  portal_mode?: PortalMode;
   allocation_mode: AllocationMode;
   instance_quota: number;
   created_at: string | null;
   last_login_at: string | null;
   used_instances?: number;
   application_count?: number;
+  site_count?: number;
   space?: SpaceBrief | null;
 }
 
@@ -458,12 +513,15 @@ export interface PortalInstance {
 
 export interface PortalOverview {
   user: PlatformUser;
+  portal_mode?: PortalMode;
   allocation_mode?: AllocationMode;
   quota?: QuotaInfo;
   space?: SpaceBrief | null;
+  site_quota?: SiteQuota;
   idle_policy?: { idle_days: number };
   pending_expansion?: SpaceExpansionRequest | null;
   applications?: ApplicationInfo[];
+  sites?: SiteInfo[];
   regions: PortalRegion[];
   instances: PortalInstance[];
   active_count: number;

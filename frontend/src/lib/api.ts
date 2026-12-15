@@ -1,4 +1,5 @@
 import type {
+  AdminSite,
   AdminSpace,
   AllocationMode,
   ApiLog,
@@ -22,6 +23,7 @@ import type {
   PlatformRole,
   PlatformToken,
   PlatformUser,
+  PortalMode,
   PoolCostOverview,
   PoolSettings,
   PortalInstance,
@@ -33,6 +35,8 @@ import type {
   ResourceInfo,
   Settings,
   SetupJob,
+  SiteInfo,
+  SiteQuota,
   SpaceBrief,
   SpaceExpansionRequest,
   StudioSecret,
@@ -100,8 +104,10 @@ export const api = {
     password: string;
     display_name?: string;
     role: PlatformRole;
+    portal_mode?: PortalMode;
     allocation_mode?: AllocationMode;
     instance_quota?: number;
+    space_max_instances?: number;
   }) => request<PlatformUser>("/admin/users", { method: "POST", body: JSON.stringify(body) }),
   updatePlatformUser: (
     userId: string,
@@ -110,6 +116,7 @@ export const api = {
       password?: string;
       role?: PlatformRole;
       enabled?: boolean;
+      portal_mode?: PortalMode;
       allocation_mode?: AllocationMode;
       instance_quota?: number;
       space_max_instances?: number;
@@ -148,6 +155,63 @@ export const api = {
     request<{ id: string; marked_active: boolean; marked_at: string }>(
       `/portal/applications/${encodeURIComponent(id)}/mark-active`,
       { method: "POST" },
+    ),
+  portalSites: () => request<{ sites: SiteInfo[]; site_quota: SiteQuota }>("/portal/sites"),
+  lookupPortalSite: (name: string) =>
+    request<{ exists: boolean; site: SiteInfo | null }>(
+      `/portal/sites/lookup?name=${encodeURIComponent(name)}`,
+    ),
+  createPortalSite: (body: { name: string; description?: string }) =>
+    request<{ site: SiteInfo; task_id: string }>("/portal/sites", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  portalSite: (id: string) => request<SiteInfo>(`/portal/sites/${encodeURIComponent(id)}`),
+  updatePortalSiteDescription: (id: string, description: string) =>
+    request<SiteInfo>(`/portal/sites/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ description }),
+    }),
+  markPortalSiteActive: (id: string) =>
+    request<{ id: string; marked_active: boolean; marked_at: string }>(
+      `/portal/sites/${encodeURIComponent(id)}/mark-active`,
+      { method: "POST" },
+    ),
+  reportPortalSiteDeployed: (id: string) =>
+    request<SiteInfo>(`/portal/sites/${encodeURIComponent(id)}/report-deployed`, { method: "POST" }),
+  disablePortalSite: (id: string) =>
+    request<{ site_id: string; task_id: string; status: string }>(
+      `/portal/sites/${encodeURIComponent(id)}/disable`,
+      { method: "POST" },
+    ),
+  enablePortalSite: (id: string) =>
+    request<{ site_id: string; task_id: string; status: string }>(
+      `/portal/sites/${encodeURIComponent(id)}/enable`,
+      { method: "POST" },
+    ),
+  deletePortalSite: (id: string) =>
+    request<{ site_id: string; task_id: string; status: string }>(
+      `/portal/sites/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
+  adminSites: (includeDeleted = false) =>
+    request<{ sites: AdminSite[] }>(
+      `/admin/sites${includeDeleted ? "?include_deleted=1" : ""}`,
+    ),
+  adminDisableSite: (id: string) =>
+    request<{ site_id: string; task_id: string; status: string }>(
+      `/admin/sites/${encodeURIComponent(id)}/disable`,
+      { method: "POST", body: "{}" },
+    ),
+  adminEnableSite: (id: string) =>
+    request<{ site_id: string; task_id: string; status: string }>(
+      `/admin/sites/${encodeURIComponent(id)}/enable`,
+      { method: "POST", body: "{}" },
+    ),
+  adminDeleteSite: (id: string, note = "") =>
+    request<{ site_id: string; task_id: string; status: string }>(
+      `/admin/sites/${encodeURIComponent(id)}`,
+      { method: "DELETE", body: JSON.stringify({ note }) },
     ),
   portalApply: (body: {
     region_id: string;
@@ -268,6 +332,7 @@ export const api = {
   getSettings: () =>
     request<{
       settings: Settings;
+      site_defaults?: import("./types").SiteDefaults;
       credentials: unknown;
       mode: string;
       metadata: MetadataStatus;

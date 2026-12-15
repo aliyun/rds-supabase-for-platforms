@@ -31,7 +31,7 @@ export function LoginPage() {
   return (
     <AuthShell
       eyebrow="PLATFORM ACCESS"
-      title="登录资源池控制台"
+      title="登录 RDS Supabase For Platforms"
       description="管理员管理地域、资源池与账号；使用者进入独立门户申请和使用 Supabase 实例。"
     >
       <form onSubmit={(event) => void submit(event)} className="space-y-4">
@@ -225,8 +225,8 @@ function AuthShell({
             <div className="flex items-center gap-3">
               <PoolMark />
               <div>
-                <div className="display-title text-lg font-semibold tracking-wide text-white">POOL CONTROL</div>
-                <div className="text-[10px] uppercase tracking-[0.24em] text-slate-500">RDS Supabase</div>
+                <div className="display-title text-lg font-semibold tracking-wide text-white">RDS Supabase</div>
+                <div className="text-[10px] uppercase tracking-[0.24em] text-slate-500">For Platforms</div>
               </div>
             </div>
             <div className="mt-12">
@@ -265,7 +265,10 @@ function AuthShell({
           <div className="mb-8 flex items-center justify-between lg:hidden">
             <div className="flex items-center gap-2.5">
               <PoolMark />
-              <div className="display-title text-sm text-white">POOL CONTROL</div>
+              <div>
+                <div className="display-title text-sm text-white">RDS Supabase</div>
+                <div className="text-[9px] uppercase tracking-[0.18em] text-slate-500">For Platforms</div>
+              </div>
             </div>
             {badge ? <BadgeLike>{badge}</BadgeLike> : null}
           </div>

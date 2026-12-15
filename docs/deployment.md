@@ -1,4 +1,4 @@
-# RDS Supabase 冷热池控制面部署指南（Edge 版）
+# RDS Supabase For Platforms 部署指南（Edge 版）
 
 适用于在新阿里云账号（新 UID）、新地域从零部署一套独立的冷热池系统。  
 部署完成后包含：管理员控制台、使用者门户、API Token / CLI、真实云资源池编排、自动调度。
@@ -174,7 +174,7 @@ export AUTO_WHITELIST=false
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.5"
+export POOL_UI_RELEASE_TAG="v0.1.6"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<8~32 位，至少含大写/小写/数字/特殊字符中的三类>"
@@ -194,7 +194,7 @@ export DINGTALK_SECRET="SEC..."   # 仅钉钉机器人使用“加签”时需�
 
 ### UI 部署模式
 
-客户部署默认使用 Release 产物，无需安装 Node/npm；前提是对应 GitHub Release 已上传 `pool-ui-v0.1.5.ts` 和 `.sha256`。脚本会下载并校验 SHA256，校验失败会中止。
+客户部署默认使用 Release 产物，无需安装 Node/npm；前提是对应 GitHub Release 已上传 `pool-ui-v0.1.6.ts` 和 `.sha256`。脚本会下载并校验 SHA256，校验失败会中止。
 
 源码开发或发版时使用 `DEPLOY_UI=source`（脚本默认值，需要 Node 20.19+）：
 
@@ -212,19 +212,19 @@ DEPLOY_UI=0 ./edge/bootstrap.sh
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-ui-release.sh v0.1.5
+  ./scripts/build-ui-release.sh v0.1.6
 ```
 
-生成 `edge/.build/release/pool-ui-v0.1.5.ts` 和 `.sha256`，上传到对应 GitHub Release 即可。可用 `POOL_UI_RELEASE_REPO`、`POOL_UI_RELEASE_URL` 覆盖默认下载地址。提供 builder 时会把完整 Skill 包放到 `frontend/public/skills/`，随 `pool-ui` 同源提供；不提供时 UI 仍可正常构建，只是门户不显示下载入口。
+生成 `edge/.build/release/pool-ui-v0.1.6.ts` 和 `.sha256`，上传到对应 GitHub Release 即可。可用 `POOL_UI_RELEASE_REPO`、`POOL_UI_RELEASE_URL` 覆盖默认下载地址。提供 builder 时会把完整 Skill 包放到 `frontend/public/skills/`，随 `pool-ui` 同源提供；不提供时 UI 仍可正常构建，只是门户不显示下载入口。
 
 Agent 部署 Skill 单独打包：
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.5
+  ./scripts/build-skill-release.sh v0.1.6
 ```
 
-生成 `edge/.build/release/pool-supabase-deploy-v0.1.5.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy` 与 `rds-supabase-builder`，不含密钥或实例地址。源码部署使用 `DEPLOY_UI=source` 时，如需门户显示“下载完整包”，同样要设置 `RDS_SUPABASE_BUILDER_ZIP`；未设置时该入口自动隐藏。
+生成 `edge/.build/release/pool-supabase-deploy-v0.1.6.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy` 与 `rds-supabase-builder`，不含密钥或实例地址。源码部署使用 `DEPLOY_UI=source` 时，如需门户显示“下载完整包”，同样要设置 `RDS_SUPABASE_BUILDER_ZIP`；未设置时该入口自动隐藏。
 
 脚本会调用 RdsAi/RDS API 自动解析：
 
@@ -330,22 +330,29 @@ https://<domain>/functions/v1/pool-api
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 ./edge/upgrade.sh
 ```
 
 `upgrade.sh` 会自动读取部署坐标，更新 `pool-api`、`pool-ui`、`pool-notifier`，重挂 worker/watchdog，并执行健康检查。`deploy.sh` 只作为内部部署实现，客户不需要直接调用。
 
-如果只想沿用 `.bootstrap.env` 中保存的 UI 配置，也可以直接执行 `./edge/upgrade.sh`。也可以直接把 `.bootstrap.env` 中的 `POOL_UI_RELEASE_TAG` 改成 `v0.1.5`。
+如果只想沿用 `.bootstrap.env` 中保存的 UI 配置，也可以直接执行 `./edge/upgrade.sh`。也可以直接把 `.bootstrap.env` 中的 `POOL_UI_RELEASE_TAG` 改成 `v0.1.6`。
 
-v0.1.5 升级说明：
+v0.1.6 升级说明：
 
-- 首次请求会自动迁移：新增 `spaces`、`applications`、`application_profiles`、`space_expansion_requests`，并为 `platform_users`、`pool_instances`、`applications` 补列。
-- 存量实例会按 `owner + lower(app_name)` 回填 `applications` 并写回 `bound_app_id`；提升前建议先备份控制库。
-- `upgrade.sh` 会重新部署 `pool-notifier` 并重挂 watchdog，使 `idle_reminder_outbox` 与 `alert_outbox` 都能触发投递。
-- 闲置提醒默认开启（14 天阈值、7 天重复）；未配置 `DINGTALK_WEBHOOK` 时只入队不发送。
-- `per_space -> per_app` 不自动回退：先归还空间内实例、由管理员删除不再保留的资源、归档空间，再在控制库把 `platform_users.allocation_mode` 改回 `per_app`，并清理 `applications.space_id` / `pool_instances.space_id`。
-- Agent 部署 Skill 位于 `skills/pool-supabase-deploy`，按需分发给使用者；它依赖 `rds-supabase-builder`。
+- 首次请求会自动迁移：新增 `sites`、`site_function_snapshots`，并为 `platform_users` 增加 `portal_mode`、为 `applications` 增加 `kind`。存量有应用资源的用户回填 `portal_mode=apps`，无应用资源的用户回填 `sites`；存量应用 `kind=app`，不做应用/站点迁移。
+- 新用户默认 `sites` + `per_space`；管理员创建或编辑用户时可调整 `portal_mode`。站点模式同时兼容 `per_app`（配额 0 表示不限，额度用完时提示联系管理员）。
+- 升级后管理员需在「设置与预检 → 站点模式默认配置」选择默认地域、池模式和每组站点上限；站点默认公网访问。
+- 站点创建/删除由控制面 worker 访问客户实例的公网 SQL、Function 管理与 Storage API；默认池必须允许公网访问（`network_policy.allow_public_access=true`），且控制面需能访问实例公网 HTTPS 域名。
+- 单租实例的 Schema 暴露由控制面直接更新 `authenticator` 的 `pgrst.db_schemas`。共享池实例使用前缀角色 `ra_supabase_<id>_authenticator`，需由平台侧超级用户预先授予最小权限（不要给租户 admin 授予 `CREATEROLE`）：
+
+  ```sql
+  GRANT SET ON PARAMETER "pgrst.db_schemas" TO ra_supabase_<id>_authenticator;
+  GRANT ra_supabase_<id>_authenticator TO ra_supabase_<id>_admin
+    WITH ADMIN TRUE, SET TRUE, INHERIT FALSE;
+  ```
+
+  授权后控制面在直接 `ALTER ROLE` 被拒时会自动通过 `SET LOCAL ROLE` 事务更新配置；未授权时站点创建/删除会报 `permission denied to alter role`。
 
 ### 9.2 没有 .bootstrap.env
 
@@ -353,7 +360,7 @@ v0.1.5 升级说明：
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -368,7 +375,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 SUPABASE_URL="https://<domain>" \
 SUPABASE_SERVICE_KEY="<service-key>" \
 WORKER_TOKEN="<原 worker token>" \
@@ -383,7 +390,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \

@@ -1,8 +1,8 @@
-# RDS Supabase Pool Console
+# RDS Supabase For Platforms
 
 [English](README.en.md) | 简体中文
 
-RDS Supabase Pool Console 是一个面向 RDS Supabase 的冷热资源池控制面：后台提前预热并冻结 Supabase 实例形成冷池，应用申请时从冷池快速分配并唤醒，减少现建实例的等待。支持单租户独享 PG、多租共享 PG、多地域、容量水位、任务审计和成本查看。
+RDS Supabase For Platforms 是一个面向 RDS Supabase 的冷热资源池控制面：后台提前预热并冻结 Supabase 实例形成冷池，应用申请时从冷池快速分配并唤醒，减少现建实例的等待。支持单租户独享 PG、多租共享 PG、多地域、容量水位、任务审计和成本查看。
 
 ![管理台 Mock 总览](docs/images/dashboard-mock.png)
 
@@ -25,10 +25,11 @@ RDS Supabase Pool Console 是一个面向 RDS Supabase 的冷热资源池控制�
 - **Agent Runtime**：池级开关默认开启，新预热和未启用的实例归还时会启用沙箱和 Edge Functions。
 - **PG 标签**：单租和共享 PG 支持创建时打标签，存量 PG 支持管理员全量同步标签。
 - **Studio / Agent Runtime 入口**：使用者可在门户查看 Studio 和 Agent Runtime 地址；Studio 凭据按实例独立生成，支持查看审计和归还初始化。
-- **应用元数据**：应用名、描述、所有者和空间独立于资源实例保存；应用描述可编辑，管理端区分应用名与资源名。
-- **按人配额 / 个人空间**：`per_app` 模式默认不限制、可选实例配额；`per_space` 模式提供个人空间逻辑额度、一应用一实例和扩容申请审批。
-- **疑似闲置提醒**：按门户活动时间识别长期未操作的使用中应用，写入提醒队列并通过钉钉发送；不自动回收，使用者可“标记为使用中”。
-- **Agent 部署入口**：门户提供部署上下文接口与 `pool-supabase-deploy` Skill，Agent 通过 PAT 获取地址与密钥后复用 `rds-supabase-builder` 建表、配置 RLS 和部署 Edge Function。
+- **站点模式与应用模式**：`portal_mode` 支持两种长期并行模式（不做资源迁移）。`sites` 模式面向用户只展示站点，每个站点对应 1 个 Edge Function、1 个独立数据库 Schema 和 1 个独立存储 Bucket；后端的隐藏资源组按 5 个站点容量自动复用/扩组，停用采用函数快照，删除最后站点自动归档并归还实例。`apps` 模式保留应用/实例体验并继续迭代。
+- **应用元数据**：应用名、描述、所有者和空间独立于资源实例保存；应用描述可编辑，管理端区分应用名与资源名。站点模式内部使用 `site_group` 隐藏应用组，不向用户展示应用概念。
+- **按人配额 / 个人空间**：`per_app` 模式默认不限制、可选实例配额；`per_space` 模式提供个人空间逻辑额度、一应用一实例和扩容申请审批。站点模式默认 `per_space`、兼容 `per_app`，站点额度按 `额度组数 × 每组站点数` 展示。
+- **疑似闲置提醒**：按门户活动时间识别长期未操作的使用中应用/站点组，写入提醒队列并通过钉钉发送；不自动回收，使用者可“标记为使用中”。
+- **Agent 部署入口**：门户提供站点/实例部署上下文接口与 `pool-supabase-deploy` Skill，Agent 通过 PAT 获取地址与密钥后复用 `rds-supabase-builder`，在站点独立 Schema 与存储命名空间内建表、配置 RLS 和部署固定 function_slug。
 - **运维能力**：任务状态机、失败重试、自愈巡检、API 审计、池成本统计、SSE 实时状态。
 
 ## 架构
@@ -63,7 +64,7 @@ flowchart LR
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.5"
+export POOL_UI_RELEASE_TAG="v0.1.6"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<8~32 位，至少包含大写/小写/数字/特殊字符中的三类>"
@@ -79,7 +80,7 @@ export DINGTALK_SECRET="SEC..."   # required only for a signed robot
 ./edge/bootstrap.sh
 ```
 
-> Release 模式需要对应 GitHub Release 已上传 `pool-ui-v0.1.5.ts` 和 `.sha256`。
+> Release 模式需要对应 GitHub Release 已上传 `pool-ui-v0.1.6.ts` 和 `.sha256`。
 > 开发或尚未发布 Release 时，使用源码构建：`DEPLOY_UI=source ./edge/bootstrap.sh`（需要 Node/npm）。
 > 只更新 API：`DEPLOY_UI=0 ./edge/bootstrap.sh`。
 
@@ -124,7 +125,7 @@ export CLOUD_MODE="real"
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 ./edge/upgrade.sh
 ```
 
@@ -134,7 +135,7 @@ POOL_UI_RELEASE_TAG="v0.1.5" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -147,7 +148,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.5" \
+POOL_UI_RELEASE_TAG="v0.1.6" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -187,18 +188,33 @@ poolctl release my-app --yes --wait
 
 `space` 仅对个人空间账号可用；按应用账号会返回“未启用个人空间”。
 
+站点模式（`portal_mode=sites`）使用站点命令：
+
+```bash
+poolctl sites
+poolctl site-create --name "员工问卷" --description "收集员工反馈"
+poolctl site-context "员工问卷" --env
+poolctl site-describe "员工问卷" --text "更新后的描述"
+poolctl site-mark-active "员工问卷"
+poolctl site-disable "员工问卷" --wait
+poolctl site-enable "员工问卷" --wait
+poolctl site-delete "员工问卷" --yes --wait
+```
+
 ### Agent 部署 Skill
 
-门户的“部署”入口会生成一段 Agent 指令；配套 Skill 位于 `skills/pool-supabase-deploy`。它只负责用 PAT 调用 `deploy-context`，随后复用 `rds-supabase-builder` 的 `run_sql.py` / `functions.py` / `verify_rls.py`。将两个 Skill 一起安装到 Agent 的 skills 目录，并在 Agent 环境中设置 `POOL_DEPLOY_URL` 和 `POOL_DEPLOY_TOKEN`（不要把 Token 写进仓库）。
+门户根据用户模式生成 Agent 指令并提供站点部署入口；配套 Skill 位于 `skills/pool-supabase-deploy`。`sites` 模式通过 `fetch_site_context.py` 查重、创建/覆盖站点并获取站点上下文（Schema/Bucket/Function slug），部署完成后调用 `report_site_deployed.py`；`apps` 模式继续使用 `fetch_deploy_context.py`。两条路径都复用 `rds-supabase-builder` 的 `run_sql.py` / `functions.py` / `verify_rls.py`。将两个 Skill 一起安装到 Agent 的 skills 目录，并在 Agent 环境中设置 `POOL_DEPLOY_URL` 和 `POOL_DEPLOY_TOKEN`（不要把 Token 写进仓库）。
+
+站点模式默认公网访问、无需配置白名单；新建站点默认使用管理员在「设置与预检 → 站点模式默认配置」中指定的地域/池。应用模式继续使用原应用/实例流程。
 
 发布时执行：
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.5
+  ./scripts/build-skill-release.sh v0.1.6
 ```
 
-产物为 `pool-supabase-deploy-v0.1.5.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy` 与 `rds-supabase-builder`。UI 构建会把同一个包放到 `frontend/public/skills/`，由 `pool-ui` 同源提供；门户部署弹窗默认以“复制部署指令”为主操作，“下载完整包”作为可选入口。
+产物为 `pool-supabase-deploy-v0.1.6.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy` 与 `rds-supabase-builder`。UI 构建会把同一个包放到 `frontend/public/skills/`，由 `pool-ui` 同源提供；门户部署弹窗默认以“复制部署指令”为主操作，“下载完整包”作为可选入口。
 
 需要全网访问时可显式使用 `--public`，但仍受池级网络策略控制。冷池和归还时会自动把 Supabase 实例白名单重置为 `127.0.0.1`。Token 只能访问 `/api/v1/portal/*`，不能访问管理端、成本、任务日志或云凭证。详见 [docs/api.md](docs/api.md)。
 

@@ -70,7 +70,7 @@ function formatAlert(row: any) {
   const info = componentInfo(row.component);
   const isRecovered = row.status === "recovered";
   const lines = [
-    `[RDS Supabase Pool] ${isRecovered ? "恢复" : "告警"}：${info.label}`,
+    `[RDS Supabase For Platforms] ${isRecovered ? "恢复" : "告警"}：${info.label}`,
     isRecovered ? "当前状态：服务已恢复，后台任务可继续处理。" : `业务影响：${info.impact}`,
     isRecovered ? "" : `处理建议：${info.action}`,
     `时间：${formatTime(row.created_at)}`,
@@ -166,7 +166,7 @@ Deno.serve({ port: Number(Deno.env.get("PORT") || 8000) }, async (req) => {
     let idleFailed = 0;
     for (const row of idleRows) {
       try {
-        await deliver(`[RDS Supabase Pool] 疑似闲置提醒\n${row.message}\n时间：${formatTime(row.created_at)}`);
+        await deliver(`[RDS Supabase For Platforms] 疑似闲置提醒\n${row.message}\n时间：${formatTime(row.created_at)}`);
         await db`update public.idle_reminder_outbox set sent_at = now(), attempts = attempts + 1, last_error = null where id = ${row.id}`;
         idleSent += 1;
       } catch (err) {

@@ -146,16 +146,30 @@ def cmd_whoami(args: argparse.Namespace) -> None:
     if args.json:
         output_json({
             "user": payload.get("user") or {},
+            "portal_mode": payload.get("portal_mode"),
             "allocation_mode": payload.get("allocation_mode"),
             "quota": payload.get("quota"),
             "space": payload.get("space"),
+            "site_quota": payload.get("site_quota"),
         })
         return
     user = payload.get("user") or {}
     mode = payload.get("allocation_mode") or "per_app"
     quota = payload.get("quota") or {}
     space = payload.get("space") or {}
-    print(f"{user.get('display_name') or user.get('username')}  {user.get('username')}  {user.get('role')}")
+    portal_mode = payload.get("portal_mode") or user.get("portal_mode") or "apps"
+    print(f"{user.get('display_name') or user.get('username')}  {user.get('username')}  {user.get('role')}  {portal_mode}")
+    if portal_mode == "sites":
+        site_quota = payload.get("site_quota") or {}
+        limit = site_quota.get("limit")
+        quota_display = "不限" if site_quota.get("unlimited") else f"{site_quota.get('used_sites', 0)}/{limit or 0}"
+        print(f"站点模式  已用 {site_quota.get('used_sites', 0)} 个站点 · 额度 {quota_display}")
+        if mode == "per_space":
+            print(f"分配模式  per_space · 空间 {space.get('name') or '-'} · 分组额度 {quota.get('used', 0)}/{quota.get('limit', 0)}")
+        else:
+            limit_groups = quota.get("limit", 0)
+            print(f"分配模式  per_app · 已用 {quota.get('used', 0)} · 配额 {'不限' if not limit_groups else limit_groups}")
+        return
     if mode == "per_space":
         print(f"分配模式  per_space · 空间 {space.get('name') or '-'} · 额度 {quota.get('used', 0)}/{quota.get('limit', 0)}")
     else:
@@ -449,6 +463,134 @@ def shell_quote(value: str) -> str:
     return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
+def find_site(overview: dict[str, Any], name_or_id: str) -> dict[str, Any]:
+    sites = overview.get("sites") or []
+    matches = [
+        item for item in sites
+        if item.get("id") == name_or_id or item.get("name") == name_or_id
+    ]
+    if not matches:
+        raise PoolCtlError(f"未找到自己的站点：{name_or_id}")
+    return matches[0]
+
+
+def cmd_sites(args: argparse.Namespace) -> None:
+    payload = api(args, "GET", "/api/v1/portal/sites")
+    if args.json:
+        output_json(payload)
+        return
+    sites = payload.get("sites") or []
+    quota = payload.get("site_quota") or {}
+    limit = quota.get("limit")
+    print(
+        f"站点额度  {quota.get('used_sites', 0)}/{'不限' if quota.get('unlimited') else (limit or 0)}"
+        f" · 分配模式 {quota.get('allocation_mode', '-')}"
+    )
+    if not sites:
+        print("当前没有站点")
+        return
+    rows = [
+        [
+            item.get("name", ""),
+            item.get("status", ""),
+            item.get("url") or "-",
+            item.get("function_slug", ""),
+            item.get("schema_name", ""),
+            item.get("id", ""),
+        ]
+        for item in sites
+    ]
+    output_table(["SITE", "STATUS", "URL", "FUNCTION", "SCHEMA", "ID"], rows)
+
+
+def cmd_site_create(args: argparse.Namespace) -> None:
+    payload = api(args, "POST", "/api/v1/portal/sites", {
+        "name": args.name,
+        "description": args.description or "",
+    })
+    if args.json:
+        output_json(payload)
+        return
+    site = payload.get("site") or {}
+    print(f"站点已创建：{site.get('name')} ({site.get('id')}) task={payload.get('task_id')}")
+
+
+def cmd_site_describe(args: argparse.Namespace) -> None:
+    overview = api(args, "GET", "/api/v1/portal/overview")
+    site = find_site(overview, args.site)
+    payload = api(args, "PATCH", f"/api/v1/portal/sites/{site['id']}", {"description": args.text})
+    if args.json:
+        output_json(payload)
+        return
+    print(f"站点描述已更新：{site.get('name')} · {args.text}")
+
+
+def cmd_site_context(args: argparse.Namespace) -> None:
+    overview = api(args, "GET", "/api/v1/portal/overview")
+    site = find_site(overview, args.site)
+    context = api(args, "GET", f"/api/v1/portal/sites/{site['id']}/deploy-context")
+    if args.json:
+        output_json(context)
+        return
+    if args.env:
+        pairs = [
+            ("RDS_SUPABASE_URL", context.get("supabase_url")),
+            ("RDS_SUPABASE_ANON_KEY", context.get("anon_key")),
+            ("RDS_SUPABASE_SERVICE_KEY", context.get("service_key")),
+            ("RDS_SUPABASE_SCHEMA", context.get("schema_name")),
+            ("RDS_SUPABASE_STORAGE_BUCKET", context.get("storage_bucket")),
+            ("RDS_SUPABASE_STORAGE_PREFIX", context.get("storage_prefix")),
+            ("RDS_SITE_ID", context.get("site_id")),
+            ("RDS_SITE_NAME", context.get("site_name")),
+            ("RDS_SITE_FUNCTION_SLUG", context.get("function_slug")),
+        ]
+        for key, value in pairs:
+            print(f"export {key}={shell_quote(str(value or ''))}")
+        return
+    print(f"站点      {context.get('site_name')} ({context.get('site_id')})")
+    print(f"状态      {context.get('site_status')}")
+    print(f"Supabase  {context.get('supabase_url')}")
+    print(f"Schema    {context.get('schema_name')}")
+    print(f"Bucket    {context.get('storage_bucket')} / {context.get('storage_prefix')}")
+    print(f"Function  {context.get('function_slug')}")
+    print(f"Anon Key  {context.get('anon_key')}")
+
+    if args.show_secrets:
+        print(f"Service   {context.get('service_key')}")
+    else:
+        print("Service   （使用 --show-secrets 输出）")
+
+
+def cmd_site_action(args: argparse.Namespace) -> None:
+    overview = api(args, "GET", "/api/v1/portal/overview")
+    site = find_site(overview, args.site)
+    action = args.site_command
+    if action == "delete":
+        if not args.yes:
+            answer = input(f"确认删除站点 {site.get('name')}？会删除函数、Schema 和存储数据且不可恢复 [y/N] ")
+            if answer.strip().lower() not in {"y", "yes"}:
+                print("已取消")
+                return
+        payload = api(args, "DELETE", f"/api/v1/portal/sites/{site['id']}")
+    elif action == "mark-active":
+        payload = api(args, "POST", f"/api/v1/portal/sites/{site['id']}/mark-active")
+    else:
+        payload = api(args, "POST", f"/api/v1/portal/sites/{site['id']}/{action}")
+    if args.json and not args.wait:
+        output_json(payload)
+        return
+    if action == "mark-active":
+        print(f"已标记为使用中：{site.get('name')}")
+        return
+    print(f"站点任务已提交：site={site.get('name')} status={payload.get('status')} task={payload.get('task_id')}")
+    if args.wait and payload.get("task_id"):
+        wait_task(args, payload["task_id"], quiet=args.json)
+        if args.json:
+            output_json(task_status(args, payload["task_id"]))
+        else:
+            print(f"任务完成：{site.get('name')}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="poolctl", description="RDS Supabase 资源门户 CLI")
     parser.add_argument("--url", help="控制面地址，例如 https://<domain>/functions/v1/pool-api（也可用 POOLCTL_URL）")
@@ -525,6 +667,40 @@ def build_parser() -> argparse.ArgumentParser:
     mark_active = sub.add_parser("mark-active", help="标记应用为使用中（重置闲置计时）", parents=[common])
     mark_active.add_argument("app")
     mark_active.set_defaults(func=cmd_mark_active)
+
+    sites = sub.add_parser("sites", help="查看我的站点（站点模式）", parents=[common])
+    sites.set_defaults(func=cmd_sites)
+
+    site_create = sub.add_parser("site-create", help="创建站点（站点模式）", parents=[common])
+    site_create.add_argument("--name", required=True, help="站点名称")
+    site_create.add_argument("--description", default="", help="站点描述，最多 300 字")
+    site_create.set_defaults(func=cmd_site_create)
+
+    site_describe = sub.add_parser("site-describe", help="更新站点描述", parents=[common])
+    site_describe.add_argument("site", help="站点名称或 ID")
+    site_describe.add_argument("--text", required=True, help="新的站点描述，最多 300 字")
+    site_describe.set_defaults(func=cmd_site_describe)
+
+    site_context = sub.add_parser("site-context", help="查看站点部署上下文", parents=[common])
+    site_context.add_argument("site", help="站点名称或 ID")
+    site_context.add_argument("--env", action="store_true", help="输出 shell 环境变量")
+    site_context.add_argument("--show-secrets", action="store_true", help="包含 Service Key")
+    site_context.set_defaults(func=cmd_site_context)
+
+    for action, label in [
+        ("site-disable", "停用站点"),
+        ("site-enable", "启用站点"),
+        ("site-delete", "删除站点"),
+        ("site-mark-active", "标记站点为使用中"),
+    ]:
+        cmd_name = action.replace("site-", "")
+        p = sub.add_parser(action, help=f"{label}（站点模式）", parents=[common])
+        p.add_argument("site", help="站点名称或 ID")
+        if action == "site-delete":
+            p.add_argument("--yes", action="store_true", help="跳过确认")
+        if action != "site-mark-active":
+            p.add_argument("--wait", action="store_true", help="等待任务完成")
+        p.set_defaults(func=cmd_site_action, site_command=cmd_name)
     return parser
 
 

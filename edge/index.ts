@@ -15,6 +15,10 @@ const NETWORK_CLOSED = ["127.0.0.1"];
 const NETWORK_PUBLIC = ["0.0.0.0/0"];
 const POOL_WHITELIST_GROUP = "pool_white";
 const DEFAULT_NETWORK_POLICY = { allow_user_edit: true, allow_public_access: true, max_cidrs: 8 };
+const SITE_MAX_PER_APPLICATION_DEFAULT = 5;
+const SITE_POSTGREST_BASE_SCHEMAS = ["public", "storage", "graphql_public"];
+const SITE_FUNCTION_CODE_BUCKET = "edge-function-code-inner";
+const PORTAL_MODES = ["sites", "apps"] as const;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -166,6 +170,7 @@ function publicUser(row: any) {
     display_name: row.display_name || row.username,
     role: row.role,
     enabled: row.enabled,
+    portal_mode: PORTAL_MODES.includes(row.portal_mode) ? row.portal_mode : (row.role === "admin" ? "apps" : "sites"),
     allocation_mode: row.allocation_mode || "per_app",
     instance_quota: Number(row.instance_quota || 0),
     created_at: row.created_at,
@@ -201,7 +206,7 @@ async function authenticate(req: Request): Promise<{ user: any; scopes: string[]
     const hash = await sha256(token);
     const rows = await sql`
       select t.id, t.user_id, t.scopes, t.expires_at, t.revoked_at,
-             u.id, u.username, u.display_name, u.role, u.enabled, u.allocation_mode, u.instance_quota, u.token_version, u.created_at, u.last_login_at
+             u.id, u.username, u.display_name, u.role, u.enabled, u.portal_mode, u.allocation_mode, u.instance_quota, u.token_version, u.created_at, u.last_login_at
       from platform_tokens t
       join platform_users u on u.id = t.user_id
       where t.prefix = ${prefix} and t.token_hash = ${hash}
@@ -357,6 +362,7 @@ async function portalInstances(userId: string) {
     left join applications a on a.id = i.bound_app_id
     left join spaces s on s.id = coalesce(a.space_id, i.space_id)
     where i.owner_user_id = ${userId} and i.is_deleted = false
+      and coalesce(a.kind, 'app') = 'app'
     order by i.created_at desc
   `;
   const regions = await sql`select region_id, name from regions`;
@@ -395,9 +401,9 @@ async function portalInstances(userId: string) {
   });
 }
 
-function normalizeAppDescription(value: unknown): { value: string; error?: string } {
+function normalizeAppDescription(value: unknown, subject = "应用"): { value: string; error?: string } {
   const text = String(value ?? "").trim();
-  if (text.length > 300) return { value: text, error: "应用描述不能超过 300 个字符" };
+  if (text.length > 300) return { value: text, error: `${subject}描述不能超过 300 个字符` };
   return { value: text };
 }
 
@@ -475,9 +481,638 @@ async function applicationsForUser(userId: string) {
       where bound_app_id = a.id and is_deleted = false
       order by created_at desc limit 1
     ) i on true
-    where a.owner_user_id = ${userId} and a.deleted_at is null
+    where a.owner_user_id = ${userId} and a.deleted_at is null and a.kind = 'app'
     order by a.created_at desc
   `;
+}
+
+function normalizeSiteName(value: unknown): { value: string; error?: string } {
+  const text = String(value ?? "").trim();
+  if (!text) return { value: "", error: "站点名称不能为空" };
+  if (text.length > 160) return { value: text, error: "站点名称不能超过 160 个字符" };
+  return { value: text };
+}
+
+function siteIdentifiers() {
+  const short = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const id = `site-${short}`;
+  return {
+    id,
+    function_slug: `site-${short}`,
+    schema_name: `site_${short}`,
+    storage_bucket: `site-${short}`,
+    storage_prefix: `site_${short}/`,
+  };
+}
+
+async function siteDefaultsConfig(db: any = sql) {
+  const rows = await db`select value from platform_config where key = 'site_defaults' limit 1`;
+  const raw = parseObject(rows[0]?.value);
+  const mode = raw.pool_mode === "single" ? "single" : "shared";
+  const maxSites = Math.max(
+    1,
+    Math.min(
+      SITE_MAX_PER_APPLICATION_DEFAULT,
+      Math.floor(Number(raw.max_sites_per_application || SITE_MAX_PER_APPLICATION_DEFAULT)),
+    ),
+  );
+  return {
+    region_id: String(raw.region_id || "").trim(),
+    pool_mode: mode,
+    max_sites_per_application: maxSites,
+  };
+}
+
+function siteRowPayload(row: any) {
+  const base = String(row.public_url || "").replace(/\/+$/, "");
+  const slug = String(row.function_slug || "");
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description || "",
+    status: row.status,
+    function_slug: row.function_slug,
+    schema_name: row.schema_name,
+    storage_bucket: row.storage_bucket,
+    storage_prefix: row.storage_prefix || "",
+    url: base && slug ? `${base}/functions/v1/${slug}` : "",
+    public_url: base,
+    space_id: row.space_id || null,
+    error: row.error || "",
+    last_deployed_at: row.last_deployed_at || null,
+    created_at: row.created_at || null,
+    updated_at: row.updated_at || null,
+  };
+}
+
+async function sitesForUser(userId: string) {
+  return await sql`
+    select s.*, a.kind as application_kind, i.id as instance_id, i.status as instance_status,
+           i.region_id, i.mode, i.pool_id, i.supabase_instance_id
+    from sites s
+    join applications a on a.id = s.application_id
+    left join lateral (
+      select id, status, region_id, mode, pool_id, supabase_instance_id
+      from pool_instances
+      where bound_app_id = a.id and is_deleted = false
+      order by created_at desc limit 1
+    ) i on true
+    where s.owner_user_id = ${userId} and s.deleted_at is null
+    order by s.created_at desc
+  `;
+}
+
+async function siteQuotaSnapshot(user: any) {
+  const base = await quotaSnapshot(user);
+  const defaults = await siteDefaultsConfig();
+  const usedRows = await sql`select count(*)::int as total from sites where owner_user_id = ${user.id} and deleted_at is null`;
+  const usedSites = Number(usedRows[0]?.total || 0);
+  const unlimited = base.allocation_mode === "per_app" && Number(user.instance_quota || 0) === 0;
+  const groupLimit = Math.max(0, Number(base.quota?.limit || 0));
+  const limit = unlimited ? null : groupLimit * defaults.max_sites_per_application;
+  return {
+    allocation_mode: base.allocation_mode,
+    space: base.space,
+    max_sites_per_application: defaults.max_sites_per_application,
+    used_sites: usedSites,
+    limit,
+    remaining: limit === null ? null : Math.max(0, limit - usedSites),
+    unlimited,
+    exhausted: limit !== null && usedSites >= limit,
+    groups: base.quota,
+    expansion_available: base.allocation_mode === "per_space",
+  };
+}
+
+async function createSiteForUser(user: any, body: any) {
+  const parsedName = normalizeSiteName(body.name);
+  if (parsedName.error) return error(parsedName.error);
+  const description = normalizeAppDescription(body.description, "站点");
+  if (description.error) return error(description.error);
+  const name = parsedName.value;
+  return await withUserLock(user.id, async (tx: any) => {
+    const duplicate = await tx`
+      select id from sites
+      where owner_user_id = ${user.id} and lower(name) = lower(${name}) and deleted_at is null
+      limit 1
+    `;
+    if (duplicate[0]) return error("站点名称已存在，请选择覆盖或更换名称", 409);
+    const defaults = await siteDefaultsConfig(tx);
+    let space: any = null;
+    if (user.allocation_mode === "per_space") {
+      const spaces = await tx`
+        select * from spaces
+        where owner_user_id = ${user.id} and deleted_at is null
+        order by created_at asc limit 1
+      `;
+      space = spaces[0] || null;
+      if (!space) return error("个人空间未配置，请联系管理员", 409);
+    }
+    const spaceId = space?.id || null;
+    const maxPer = defaults.max_sites_per_application;
+    const usedSitesRows = await tx`
+      select count(*)::int as total from sites
+      where owner_user_id = ${user.id} and deleted_at is null
+    `;
+    const usedSites = Number(usedSitesRows[0]?.total || 0);
+
+    const reusable = await tx`
+      select a.id as application_id, a.space_id, a.name as application_name,
+             i.id as instance_id, i.status as instance_status, i.detail as instance_detail,
+             i.pool_id, i.region_id, i.mode
+      from applications a
+      join pool_instances i on i.bound_app_id = a.id and i.is_deleted = false
+      where a.owner_user_id = ${user.id} and a.kind = 'site_group' and a.deleted_at is null
+        and (${spaceId}::varchar is null or a.space_id = ${spaceId})
+        and i.status = 'InUse'
+      order by a.created_at asc
+    `;
+    let chosen: any = null;
+    for (const row of reusable) {
+      const countRows = await tx`
+        select count(*)::int as total from sites
+        where application_id = ${row.application_id} and deleted_at is null
+      `;
+      if (Number(countRows[0]?.total || 0) >= maxPer) continue;
+      const detail = parseObject(row.instance_detail);
+      const net = networkView(detail);
+      if (net.mode !== "public" || net.state === "error") continue;
+      chosen = row;
+      break;
+    }
+    const ids = siteIdentifiers();
+    if (chosen) {
+      const inserted = await tx`
+        insert into sites
+          (id, owner_user_id, space_id, application_id, name, description, function_slug, schema_name,
+           storage_bucket, storage_prefix, public_url, status, created_at, updated_at)
+        values (${ids.id}, ${user.id}, ${chosen.space_id || spaceId}, ${chosen.application_id}, ${name}, ${description.value},
+                ${ids.function_slug}, ${ids.schema_name}, ${ids.storage_bucket}, ${ids.storage_prefix}, '', 'provisioning', now(), now())
+        returning *
+      `;
+      await tx`update applications set last_portal_activity_at = now(), updated_at = now() where id = ${chosen.application_id}`;
+      const instRows = await tx`select * from pool_instances where id = ${chosen.instance_id} limit 1`;
+      const taskId = await createSiteTask(
+        tx,
+        "site_provision_namespace",
+        instRows[0],
+        `初始化站点 ${name}`,
+        {
+          site_id: ids.id,
+          cloud_mode: parseObject(chosen.instance_detail).cloud_mode || CLOUD_MODE,
+          actor: user.username,
+        },
+        "provision",
+      );
+      return { site: inserted[0], task_id: taskId, instance_id: chosen.instance_id };
+    }
+
+    if (!defaults.region_id) return error("站点默认地域尚未配置，请联系管理员", 409);
+    const regions = await tx`
+      select * from regions
+      where region_id = ${defaults.region_id} and enabled = true and portal_enabled = true limit 1
+    `;
+    const region: any = regions[0];
+    if (!region) return error("站点默认地域未配置或未开放，请联系管理员", 409);
+    const allowedModes = region.portal_pool_mode === "both" ? ["single", "shared"] : [region.portal_pool_mode];
+    if (!allowedModes.includes(defaults.pool_mode)) return error("站点默认池模式未开放，请联系管理员", 409);
+    const pools = await tx`
+      select * from pools
+      where region_id = ${region.region_id} and mode = ${defaults.pool_mode} and enabled = true limit 1
+    `;
+    const pool: any = pools[0];
+    if (!pool) return error("站点默认资源池不存在，请联系管理员", 409);
+    const poolSettings = poolConfig(pool.config);
+    const policy = networkPolicy(poolSettings);
+    if (!policy.allow_public_access) return error("站点默认资源池未允许公网访问，请联系管理员调整默认池或池策略", 409);
+    let selection: { mode: "restricted" | "public"; cidrs: string[]; desired: string[] };
+    try {
+      selection = parseNetworkSelection({ mode: "public", cidrs: [] }, policy);
+    } catch (err) {
+      return error(String(err), 409);
+    }
+
+    let usedGroups = 0;
+    let groupLimit = 0;
+    if (user.allocation_mode === "per_space") {
+      const rows = await tx`
+        select count(*)::int as total from pool_instances
+        where space_id = ${space.id} and is_deleted = false
+      `;
+      usedGroups = Number(rows[0]?.total || 0);
+      groupLimit = Math.max(0, Number(space.max_instances || 0));
+    } else {
+      const rows = await tx`
+        select count(*)::int as total from pool_instances
+        where owner_user_id = ${user.id} and is_deleted = false
+      `;
+      usedGroups = Number(rows[0]?.total || 0);
+      groupLimit = Math.max(0, Number(user.instance_quota || 0));
+    }
+    const unlimited = user.allocation_mode === "per_app" && groupLimit === 0;
+    const siteLimit = unlimited ? null : groupLimit * maxPer;
+    if (!unlimited && (groupLimit === 0 || usedGroups >= groupLimit)) {
+      if (user.allocation_mode === "per_space") {
+        return error(
+          siteLimit === 0
+            ? "空间站点额度为 0，请联系管理员扩容"
+            : `站点额度已用完（${usedSites}/${siteLimit}），请申请扩容`,
+          409,
+        );
+      }
+      return error(`站点额度已用完（${usedSites}/${siteLimit}），请联系管理员调整配额`, 409);
+    }
+
+    const studioRequired = poolSettings.allow_user_studio !== false;
+    const health = await studioCredentialHealthMap(tx);
+    const candidates = await tx`
+      select * from pool_instances
+      where pool_id = ${pool.id} and is_deleted = false and status = 'InCold'
+        and coalesce(detail->>'reserved', 'false') != 'true'
+        and coalesce(detail->>'studio_rotation_pending', 'false') != 'true'
+        and owner_user_id is null
+      order by created_at asc limit 10
+    `;
+    let instance: any = null;
+    for (const candidate of candidates) {
+      if (!studioRequired || health.get(candidate.id)?.status === "ready") {
+        instance = candidate;
+        break;
+      }
+    }
+    if (!instance) {
+      if (studioRequired && candidates.length > 0) {
+        return error("冷池实例的 Studio 凭据未就绪，请联系管理员修复 Studio 凭据", 409);
+      }
+      return error("该地域冷池暂无可申请实例，请联系管理员预热", 409);
+    }
+
+    const appId = randomId("app-");
+    const appName = `rg-${ids.id.slice(5)}`;
+    await tx`
+      insert into applications
+        (id, owner_user_id, space_id, name, description, kind, last_portal_activity_at, created_at, updated_at)
+      values (${appId}, ${user.id}, ${spaceId}, ${appName}, '', 'site_group', now(), now(), now())
+    `;
+    const inserted = await tx`
+      insert into sites
+        (id, owner_user_id, space_id, application_id, name, description, function_slug, schema_name,
+         storage_bucket, storage_prefix, public_url, status, created_at, updated_at)
+      values (${ids.id}, ${user.id}, ${spaceId}, ${appId}, ${name}, ${description.value},
+              ${ids.function_slug}, ${ids.schema_name}, ${ids.storage_bucket}, ${ids.storage_prefix}, '', 'provisioning', now(), now())
+      returning *
+    `;
+    const initialNetwork = {
+      managed: true,
+      mode: selection.mode,
+      cidrs: selection.cidrs,
+      desired: selection.desired,
+      state: "pending",
+      last_applied_at: null,
+      last_verified_at: null,
+      last_error: "",
+      updated_by: user.username,
+    };
+    const detail = {
+      ...parseObject(instance.detail),
+      bound_app_name: appName,
+      bound_app_description: "",
+      network: initialNetwork,
+    };
+    delete detail.reserved;
+    delete detail.reserved_app_name;
+    delete detail.reserved_user_id;
+    const updated = await tx`
+      update pool_instances
+      set status = 'InUse', owner_user_id = ${user.id}, bound_user = ${user.username},
+          bound_app_id = ${appId}, space_id = ${spaceId},
+          detail = ${JSON.stringify(detail)}::json, error = null, updated_at = now()
+      where id = ${instance.id} and is_deleted = false and status = 'InCold'
+      returning id
+    `;
+    if (!updated[0]) return error("实例状态已变化，请重试", 409);
+    const taskId = randomId();
+    await tx`
+      insert into tasks (id, kind, mode, pool_id, target_id, title, status, progress, message, payload, result, step, attempts, created_at)
+      values (${taskId}, 'allocate', ${pool.mode}, ${pool.id}, ${instance.id}, ${`分配站点资源 ${name}`}, 'pending', 0, '等待 worker',
+              ${JSON.stringify({ instance_id: instance.id, cloud_mode: detail.cloud_mode || CLOUD_MODE, app_name: appName, app_id: appId, app_description: '', site_id: ids.id, network: selection, actor: user.username })}::json,
+              '{}'::json, 'start', 0, now())
+    `;
+    return { site: inserted[0], task_id: taskId, instance_id: instance.id };
+  });
+}
+
+async function touchApplicationForSite(siteId: string, userId: string) {
+  await sql`
+    update applications a
+    set last_portal_activity_at = now(), last_instance_activity_at = now(), updated_at = now()
+    from sites s
+    where s.id = ${siteId}
+      and s.owner_user_id = ${userId}
+      and s.application_id = a.id
+      and a.deleted_at is null
+  `;
+}
+
+async function siteInstanceContext(inst: any, adapter: any) {
+  if (!inst?.supabase_instance_id) throw new Error("实例尚未创建 Supabase 资源");
+  const endpoints = await adapter.supabaseEndpoints(inst.supabase_instance_id);
+  const publicEndpoint = (endpoints.instance_endpoints || []).find(
+    (item: any) => String(item.ip_type || "").toLowerCase() === "public"
+      && String(item.port) === "443"
+      && String(item.domain || "") !== "",
+  );
+  if (!publicEndpoint) throw new Error("实例尚未开放公网 HTTPS 入口");
+  const auth = await adapter.supabaseAuthInfo(inst.supabase_instance_id);
+  const apiKeys = auth?.api_keys || {};
+  const serviceKey = String(apiKeys.service_key || "");
+  const anonKey = String(apiKeys.anon_key || "");
+  if (!serviceKey) throw new Error("无法获取实例 service key");
+  return {
+    base: `https://${String(publicEndpoint.domain).replace(/\/$/, "")}`,
+    anon_key: anonKey,
+    service_key: serviceKey,
+  };
+}
+
+async function siteFetch(
+  base: string,
+  serviceKey: string,
+  method: string,
+  path: string,
+  opts: { payload?: unknown; rawBody?: Uint8Array; contentType?: string; timeout?: number } = {},
+) {
+  const headers: Record<string, string> = {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+  };
+  let body: BodyInit | undefined;
+  if (opts.rawBody !== undefined) {
+    body = opts.rawBody;
+    if (opts.contentType) headers["Content-Type"] = opts.contentType;
+  } else if (opts.payload !== undefined) {
+    body = JSON.stringify(opts.payload);
+    headers["Content-Type"] = "application/json";
+  } else if (opts.contentType) {
+    headers["Content-Type"] = opts.contentType;
+  }
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers,
+    body,
+    signal: AbortSignal.timeout(opts.timeout || 30000),
+  });
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const text = new TextDecoder().decode(bytes);
+  return {
+    status: response.status,
+    contentType: response.headers.get("content-type") || "",
+    bytes,
+    text,
+  };
+}
+
+async function siteSql(base: string, serviceKey: string, query: string) {
+  const result = await siteFetch(base, serviceKey, "POST", "/pg/query", { payload: { query } });
+  if (result.status !== 200) {
+    throw new Error(`实例 SQL 执行失败（HTTP ${result.status}）：${result.text.slice(0, 300)}`);
+  }
+  const parsed = JSON.parse(result.text || "[]");
+  return Array.isArray(parsed) ? parsed : [parsed];
+}
+
+function sqlLiteral(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+function sqlIdentifier(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+async function sitePostgrestRole(base: string, serviceKey: string) {
+  const rows = await siteSql(
+    base,
+    serviceKey,
+    `select rolname from pg_roles
+     where rolname = 'authenticator'
+        or right(rolname, length('_authenticator')) = '_authenticator'
+     order by case
+       when rolname = 'authenticator' then 0
+       when rolname = current_database() || '_authenticator' then 1
+       else 2
+     end, rolname
+     limit 1`,
+  );
+  const role = String(rows[0]?.rolname || "");
+  if (!role) throw new Error("未找到 PostgREST authenticator 角色");
+  return role;
+}
+
+async function sitePgrstSchemas(base: string, serviceKey: string) {
+  const role = await sitePostgrestRole(base, serviceKey);
+  const rows = await siteSql(base, serviceKey, `select rolconfig from pg_roles where rolname = ${sqlLiteral(role)}`);
+  const config = Array.isArray(rows[0]?.rolconfig) ? rows[0].rolconfig : [];
+  const entry = config.find((item: any) => String(item).startsWith("pgrst.db_schemas="));
+  const raw = entry
+    ? String(entry).slice("pgrst.db_schemas=".length).replace(/^"|"$/g, "")
+    : SITE_POSTGREST_BASE_SCHEMAS.join(",");
+  const list: string[] = [];
+  for (const item of raw.split(",")) {
+    const name = item.trim();
+    if (name && !list.includes(name)) list.push(name);
+  }
+  if (!list.length) list.push(...SITE_POSTGREST_BASE_SCHEMAS);
+  return list;
+}
+
+async function siteSetPgrstSchemas(base: string, serviceKey: string, schemas: string[]) {
+  const role = await sitePostgrestRole(base, serviceKey);
+  const list = [...new Set(schemas.map((item) => item.trim()).filter(Boolean))];
+  const roleId = sqlIdentifier(role);
+  const literal = sqlLiteral(list.join(","));
+  try {
+    await siteSql(base, serviceKey, `alter role ${roleId} set pgrst.db_schemas = ${literal}`);
+  } catch (err) {
+    if (!/permission denied to alter role/i.test(String(err))) throw err;
+    await siteSql(
+      base,
+      serviceKey,
+      `begin;\nset local role ${roleId};\nalter role ${roleId} set pgrst.db_schemas = ${literal};\ncommit;`,
+    );
+  }
+  await siteSql(base, serviceKey, "notify pgrst, 'reload config'");
+  await siteSql(base, serviceKey, "notify pgrst, 'reload schema'");
+}
+
+async function withSiteInstanceLock<T>(inst: any, fn: () => Promise<T>): Promise<T> {
+  const key = String(inst.supabase_instance_id || inst.id);
+  return await sql.begin(async (tx: any) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`site-instance:${key}`}, 0))`;
+    return await fn();
+  });
+}
+
+async function siteStorageBuckets(base: string, serviceKey: string) {
+  const result = await siteFetch(base, serviceKey, "GET", "/storage/v1/bucket");
+  if (result.status !== 200) throw new Error(`读取 Storage Bucket 失败（HTTP ${result.status}）：${result.text.slice(0, 200)}`);
+  const parsed = JSON.parse(result.text || "[]");
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+async function siteCleanupFunctionCodeObjects(base: string, serviceKey: string, slug: string) {
+  try {
+    const list = await siteFetch(base, serviceKey, "POST", `/storage/v1/object/list/${SITE_FUNCTION_CODE_BUCKET}`, {
+      payload: { prefix: `${slug}/`, limit: 100, offset: 0 },
+    });
+    if (list.status !== 200) return;
+    const items = JSON.parse(list.text || "[]");
+    const names = (Array.isArray(items) ? items : [])
+      .map((item: any) => String(item?.name || ""))
+      .filter(Boolean)
+      .map((name: string) => name.startsWith(`${slug}/`) ? name : `${slug}/${name}`);
+    if (!names.length) return;
+    await siteFetch(base, serviceKey, "DELETE", `/storage/v1/object/${SITE_FUNCTION_CODE_BUCKET}`, {
+      payload: { prefixes: names },
+    });
+  } catch (err) {
+    console.warn(`site function code cleanup failed for ${slug}: ${String(err)}`);
+  }
+}
+
+async function siteProvisionNamespace(inst: any, adapter: any, site: any) {
+  if (adapter.mode === "mock") {
+    return { public_url: `https://mock-${inst.supabase_instance_id || inst.id}.supabase.local` };
+  }
+  const ctx = await siteInstanceContext(inst, adapter);
+  return await withSiteInstanceLock(inst, async () => {
+    const schema = String(site.schema_name || "");
+    if (!/^[a-z][a-z0-9_]{1,62}$/.test(schema)) throw new Error("站点 Schema 名称不合法");
+    const qi = sqlIdentifier(schema);
+    await siteSql(ctx.base, ctx.service_key, `create schema if not exists ${qi}`);
+    await siteSql(ctx.base, ctx.service_key, `revoke all on schema ${qi} from public`);
+    await siteSql(ctx.base, ctx.service_key, `grant usage on schema ${qi} to anon, authenticated, service_role`);
+    await siteSql(ctx.base, ctx.service_key, `alter default privileges in schema ${qi} grant all on tables to service_role`);
+    await siteSql(ctx.base, ctx.service_key, `alter default privileges in schema ${qi} grant all on sequences to service_role`);
+    await siteSql(ctx.base, ctx.service_key, `alter default privileges in schema ${qi} grant all on functions to service_role`);
+    const schemas = await sitePgrstSchemas(ctx.base, ctx.service_key);
+    const nextSchemas = schemas.includes(schema) ? schemas : [...schemas, schema];
+    await siteSetPgrstSchemas(ctx.base, ctx.service_key, nextSchemas);
+    const buckets = await siteStorageBuckets(ctx.base, ctx.service_key);
+    const bucket = String(site.storage_bucket || "");
+    if (!buckets.some((item: any) => item.id === bucket || item.name === bucket)) {
+      const created = await siteFetch(ctx.base, ctx.service_key, "POST", "/storage/v1/bucket", {
+        payload: { id: bucket, name: bucket, public: false },
+      });
+      if (![200, 201, 409].includes(created.status)) {
+        throw new Error(`创建站点 Bucket 失败（HTTP ${created.status}）：${created.text.slice(0, 200)}`);
+      }
+    }
+    return { public_url: ctx.base };
+  });
+}
+
+async function siteCleanupNamespace(inst: any, adapter: any, site: any) {
+  if (adapter.mode === "mock") return;
+  const ctx = await siteInstanceContext(inst, adapter);
+  await withSiteInstanceLock(inst, async () => {
+    const schema = String(site.schema_name || "");
+    if (/^[a-z][a-z0-9_]{1,62}$/.test(schema)) {
+      const schemas = await sitePgrstSchemas(ctx.base, ctx.service_key);
+      const next = schemas.filter((item) => item !== schema);
+      await siteSetPgrstSchemas(ctx.base, ctx.service_key, next);
+      await siteSql(ctx.base, ctx.service_key, `drop schema if exists ${sqlIdentifier(schema)} cascade`);
+    }
+    const bucket = String(site.storage_bucket || "");
+    if (bucket) {
+      const buckets = await siteStorageBuckets(ctx.base, ctx.service_key);
+      if (buckets.some((item: any) => item.id === bucket || item.name === bucket)) {
+        const emptied = await siteFetch(ctx.base, ctx.service_key, "POST", `/storage/v1/bucket/${encodeURIComponent(bucket)}/empty`);
+        if (![200, 204, 404].includes(emptied.status)) {
+          throw new Error(`清空站点 Bucket 失败（HTTP ${emptied.status}）：${emptied.text.slice(0, 200)}`);
+        }
+        const deleted = await siteFetch(ctx.base, ctx.service_key, "DELETE", `/storage/v1/bucket/${encodeURIComponent(bucket)}`);
+        if (![200, 204, 404].includes(deleted.status)) {
+          throw new Error(`删除站点 Bucket 失败（HTTP ${deleted.status}）：${deleted.text.slice(0, 200)}`);
+        }
+      }
+    }
+  });
+}
+
+async function siteCaptureFunctionSnapshot(inst: any, adapter: any, site: any, actor: string) {
+  let contentType = "multipart/form-data; boundary=mock";
+  let bodyBase64 = "";
+  let config: Record<string, any> = { verify_jwt: false };
+  if (adapter.mode !== "mock") {
+    const ctx = await siteInstanceContext(inst, adapter);
+    const slug = encodeURIComponent(site.function_slug);
+    const cfgRes = await siteFetch(ctx.base, ctx.service_key, "GET", `/functions/v1/manage/${slug}`);
+    if (cfgRes.status !== 200) {
+      throw new Error(`读取函数配置失败（HTTP ${cfgRes.status}）：${cfgRes.text.slice(0, 200)}`);
+    }
+    config = parseObject(cfgRes.text);
+    const bodyRes = await siteFetch(ctx.base, ctx.service_key, "GET", `/functions/v1/manage/${slug}/body`, { timeout: 120000 });
+    if (bodyRes.status !== 200) {
+      throw new Error(`读取函数源码快照失败（HTTP ${bodyRes.status}）：${bodyRes.text.slice(0, 200)}`);
+    }
+    contentType = bodyRes.contentType || "multipart/form-data";
+    bodyBase64 = bytesToBase64(bodyRes.bytes);
+  } else {
+    bodyBase64 = bytesToBase64(new TextEncoder().encode("mock-function-snapshot"));
+  }
+  const versionRows = await sql`
+    select coalesce(max(version), 0)::int + 1 as version
+    from site_function_snapshots where site_id = ${site.id}
+  `;
+  const version = Number(versionRows[0]?.version || 1);
+  const id = randomId("snap-");
+  const checksum = await sha256(bodyBase64);
+  await sql`
+    insert into site_function_snapshots
+      (id, site_id, function_slug, version, content_type, body_base64, config, checksum, created_by, created_at)
+    values (${id}, ${site.id}, ${site.function_slug}, ${version}, ${contentType}, ${bodyBase64},
+            ${JSON.stringify(config)}::json, ${checksum}, ${actor}, now())
+  `;
+  return { id, version, content_type: contentType, body_base64: bodyBase64, config, checksum };
+}
+
+async function siteDeleteFunction(inst: any, adapter: any, slug: string) {
+  if (adapter.mode === "mock") return;
+  const ctx = await siteInstanceContext(inst, adapter);
+  const encoded = encodeURIComponent(slug);
+  const result = await siteFetch(ctx.base, ctx.service_key, "DELETE", `/functions/v1/manage/${encoded}`);
+  if (![200, 204, 404].includes(result.status)) {
+    throw new Error(`删除函数失败（HTTP ${result.status}）：${result.text.slice(0, 200)}`);
+  }
+  await siteCleanupFunctionCodeObjects(ctx.base, ctx.service_key, slug);
+}
+
+async function siteRestoreFunctionSnapshot(inst: any, adapter: any, site: any, snapshot: any) {
+  if (adapter.mode === "mock") return;
+  const ctx = await siteInstanceContext(inst, adapter);
+  const slug = encodeURIComponent(site.function_slug);
+  const bytes = base64ToBytes(String(snapshot.body_base64 || ""));
+  const deploy = await siteFetch(ctx.base, ctx.service_key, "POST", `/functions/v1/manage/deploy?slug=${slug}`, {
+    rawBody: bytes,
+    contentType: String(snapshot.content_type || "multipart/form-data"),
+    timeout: 240000,
+  });
+  if (deploy.status < 200 || deploy.status >= 300) {
+    throw new Error(`恢复函数部署失败（HTTP ${deploy.status}）：${deploy.text.slice(0, 300)}`);
+  }
+  const config = parseObject(snapshot.config);
+  if (typeof config.verify_jwt === "boolean") {
+    const patched = await siteFetch(ctx.base, ctx.service_key, "PATCH", `/functions/v1/manage/${slug}`, {
+      payload: { verify_jwt: config.verify_jwt },
+    });
+    if (patched.status < 200 || patched.status >= 300) {
+      throw new Error(`恢复函数配置失败（HTTP ${patched.status}）：${patched.text.slice(0, 200)}`);
+    }
+  }
+  const verify = await siteFetch(ctx.base, ctx.service_key, "GET", `/functions/v1/manage/${slug}`);
+  if (verify.status !== 200) {
+    throw new Error(`函数恢复校验失败（HTTP ${verify.status}）：${verify.text.slice(0, 200)}`);
+  }
 }
 
 const IDLE_REMINDER_DEFAULTS = { enabled: true, idle_days: 14, repeat_days: 7 };
@@ -501,8 +1136,10 @@ async function scanIdleApplications(force = false) {
   const config = await idleReminderConfig();
   if (!config.enabled && !force) return { disabled: true, scanned: 0, queued: 0, config };
   const candidates = await sql`
-    select a.id as application_id, a.owner_user_id, a.name as app_name,
+    select a.id as application_id, a.owner_user_id, a.name as app_name, a.kind as application_kind,
            i.id as instance_id, i.region_id, i.status as instance_status,
+           (select string_agg(s.name, '、' order by s.created_at)
+            from sites s where s.application_id = a.id and s.deleted_at is null) as site_names,
            u.username, u.display_name,
            greatest(a.last_instance_activity_at, a.last_portal_activity_at, a.created_at) as last_activity_at
     from applications a
@@ -524,12 +1161,20 @@ async function scanIdleApplications(force = false) {
     for (const row of candidates) {
       const idleDays = Math.floor((Date.now() - new Date(row.last_activity_at).getTime()) / 86400_000);
       const owner = String(row.display_name || row.username || row.owner_user_id || "").slice(0, 64);
-      const message = [
-        `应用「${row.app_name}」已约 ${Math.max(1, idleDays)} 天没有门户操作，疑似闲置。`,
-        `实例：${String(row.instance_id).slice(0, 12)}…（${row.region_id}，使用中）`,
-        `所有者：${owner}`,
-        "如仍在使用，请登录资源门户点击「标记为使用中」；如已不再使用，请及时归还实例。",
-      ].join("\n");
+      const isSiteGroup = row.application_kind === "site_group";
+      const siteNames = String(row.site_names || "").slice(0, 120) || "未命名站点";
+      const message = isSiteGroup
+        ? [
+            `站点「${siteNames}」已约 ${Math.max(1, idleDays)} 天没有门户操作，疑似闲置。`,
+            `所有者：${owner}`,
+            "如仍在使用，请登录资源门户点击「标记为使用中」；如已不再使用，请及时删除站点。",
+          ].join("\n")
+        : [
+            `应用「${row.app_name}」已约 ${Math.max(1, idleDays)} 天没有门户操作，疑似闲置。`,
+            `实例：${String(row.instance_id).slice(0, 12)}…（${row.region_id}，使用中）`,
+            `所有者：${owner}`,
+            "如仍在使用，请登录资源门户点击「标记为使用中」；如已不再使用，请及时归还实例。",
+          ].join("\n");
       const claimed = await sql`
         update applications
         set last_idle_reminder_at = now(), updated_at = now()
@@ -971,6 +1616,7 @@ function normalizeWhitelistForCompare(value: unknown): string[] {
 function sameWhitelist(left: unknown, right: unknown): boolean {
   const a = normalizeWhitelistForCompare(left);
   const b = normalizeWhitelistForCompare(right);
+  if (b.length === 1 && b[0] === "0.0.0.0/0" && a.includes("0.0.0.0/0")) return true;
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
@@ -2031,6 +2677,7 @@ const BASE_SCHEMA_STATEMENTS = [
       password_hash varchar(255) not null,
       role varchar(16) not null default 'user',
       enabled boolean not null default true,
+      portal_mode varchar(16) not null default 'sites',
       allocation_mode varchar(16) not null default 'per_app',
       instance_quota integer not null default 0,
       token_version integer not null default 0,
@@ -2096,6 +2743,7 @@ const BASE_SCHEMA_STATEMENTS = [
       space_id varchar(40),
       name varchar(160) not null,
       description varchar(300) not null default '',
+      kind varchar(16) not null default 'app',
       last_portal_activity_at timestamptz,
       last_instance_activity_at timestamptz,
       last_idle_reminder_at timestamptz,
@@ -2105,6 +2753,44 @@ const BASE_SCHEMA_STATEMENTS = [
     )`,
     `create index if not exists ix_applications_owner_user_id on applications (owner_user_id)`,
     `create index if not exists ix_applications_space_id on applications (space_id)`,
+    `create table if not exists sites (
+      id varchar(40) primary key,
+      owner_user_id varchar(40) not null,
+      space_id varchar(40),
+      application_id varchar(40) not null,
+      name varchar(160) not null,
+      description varchar(300) not null default '',
+      function_slug varchar(64) not null,
+      schema_name varchar(63) not null,
+      storage_bucket varchar(63) not null,
+      storage_prefix varchar(120) not null default '',
+      public_url varchar(500) not null default '',
+      status varchar(24) not null default 'provisioning',
+      error text not null default '',
+      last_deployed_at timestamptz,
+      last_portal_activity_at timestamptz,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      deleted_at timestamptz
+    )`,
+    `create index if not exists ix_sites_owner_user_id on sites (owner_user_id)`,
+    `create index if not exists ix_sites_application_id on sites (application_id)`,
+    `create index if not exists ix_sites_space_id on sites (space_id)`,
+    `create unique index if not exists uq_sites_owner_name on sites (owner_user_id, lower(name)) where deleted_at is null`,
+    `create unique index if not exists uq_sites_application_slug on sites (application_id, function_slug) where deleted_at is null`,
+    `create table if not exists site_function_snapshots (
+      id varchar(40) primary key,
+      site_id varchar(40) not null,
+      function_slug varchar(64) not null,
+      version integer not null default 1,
+      content_type text not null default '',
+      body_base64 text not null,
+      config json not null default '{}'::json,
+      checksum varchar(64) not null default '',
+      created_by varchar(160) not null default '',
+      created_at timestamptz not null default now()
+    )`,
+    `create index if not exists ix_site_function_snapshots_site on site_function_snapshots (site_id, version desc)`,
     `create table if not exists application_profiles (
       application_id varchar(40) not null,
       field_key varchar(64) not null,
@@ -2138,12 +2824,12 @@ const BASE_SCHEMA_STATEMENTS = [
 ];
 
 let baseSchemaReady = false;
-const BASE_TABLE_NAMES = ["pool_instances", "tasks", "platform_users", "platform_tokens", "shared_pgs", "regions", "pools", "audit_events", "api_call_logs", "platform_config", "spaces", "applications", "application_profiles", "space_expansion_requests"];
+const BASE_TABLE_NAMES = ["pool_instances", "tasks", "platform_users", "platform_tokens", "shared_pgs", "regions", "pools", "audit_events", "api_call_logs", "platform_config", "spaces", "applications", "application_profiles", "space_expansion_requests", "sites", "site_function_snapshots"];
 
 const TIMESTAMP_TABLES = new Set([
   "regions", "pools", "shared_pgs", "pool_instances", "tasks", "platform_users",
   "platform_tokens", "audit_events", "api_call_logs", "platform_config",
-  "instance_credentials", "setup_jobs", "pool_control_config", "spaces", "applications", "application_profiles", "space_expansion_requests",
+  "instance_credentials", "setup_jobs", "pool_control_config", "spaces", "applications", "application_profiles", "space_expansion_requests", "sites", "site_function_snapshots",
 ]);
 
 async function ensureTimestamptzColumns(db: any, tables: string[] = [...TIMESTAMP_TABLES]) {
@@ -2198,12 +2884,14 @@ let applicationSchemaReady = false;
 
 async function ensureApplicationSchema() {
   if (applicationSchemaReady) return;
+  await sql`alter table platform_users add column if not exists portal_mode varchar(16)`;
   await sql`alter table platform_users add column if not exists allocation_mode varchar(16) not null default 'per_app'`;
   await sql`alter table platform_users add column if not exists instance_quota integer not null default 0`;
   await sql`alter table pool_instances add column if not exists space_id varchar(40)`;
   await sql`create index if not exists ix_pool_instances_space_id on pool_instances (space_id)`;
   await sql`alter table applications add column if not exists space_id varchar(40)`;
   await sql`alter table applications add column if not exists description varchar(300) not null default ''`;
+  await sql`alter table applications add column if not exists kind varchar(16) not null default 'app'`;
   await sql`alter table applications add column if not exists last_portal_activity_at timestamptz`;
   await sql`alter table applications add column if not exists last_instance_activity_at timestamptz`;
   await sql`alter table applications add column if not exists last_idle_reminder_at timestamptz`;
@@ -2211,6 +2899,61 @@ async function ensureApplicationSchema() {
 
   await sql.begin(async (tx: any) => {
     await tx`select pg_advisory_xact_lock(hashtextextended('application_schema_migration', 0))`;
+    await tx`
+      update platform_users u
+      set portal_mode = case
+        when exists (
+          select 1 from applications a
+          where a.owner_user_id = u.id and a.deleted_at is null
+        ) then 'apps'
+        else 'sites'
+      end
+      where portal_mode is null
+    `;
+    await tx`update applications set kind = 'app' where kind is null or kind not in ('app', 'site_group')`;
+    await tx`
+      create table if not exists sites (
+        id varchar(40) primary key,
+        owner_user_id varchar(40) not null,
+        space_id varchar(40),
+        application_id varchar(40) not null,
+        name varchar(160) not null,
+        description varchar(300) not null default '',
+        function_slug varchar(64) not null,
+        schema_name varchar(63) not null,
+        storage_bucket varchar(63) not null,
+        storage_prefix varchar(120) not null default '',
+        public_url varchar(500) not null default '',
+        status varchar(24) not null default 'provisioning',
+        error text not null default '',
+        last_deployed_at timestamptz,
+        last_portal_activity_at timestamptz,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now(),
+        deleted_at timestamptz
+      )
+    `;
+    await tx`
+      create table if not exists site_function_snapshots (
+        id varchar(40) primary key,
+        site_id varchar(40) not null,
+        function_slug varchar(64) not null,
+        version integer not null default 1,
+        content_type text not null default '',
+        body_base64 text not null,
+        config json not null default '{}'::json,
+        checksum varchar(64) not null default '',
+        created_by varchar(160) not null default '',
+        created_at timestamptz not null default now()
+      )
+    `;
+    await tx`create index if not exists ix_sites_owner_user_id on sites (owner_user_id)`;
+    await tx`create index if not exists ix_sites_application_id on sites (application_id)`;
+    await tx`create index if not exists ix_sites_space_id on sites (space_id)`;
+    await tx`create unique index if not exists uq_sites_owner_name on sites (owner_user_id, lower(name)) where deleted_at is null`;
+    await tx`create unique index if not exists uq_sites_application_slug on sites (application_id, function_slug) where deleted_at is null`;
+    await tx`create index if not exists ix_site_function_snapshots_site on site_function_snapshots (site_id, version desc)`;
+    await tx`create index if not exists ix_applications_kind on applications (kind)`;
     const rows = await tx`
       select i.id, i.owner_user_id, i.bound_app_id, i.detail, i.created_at
       from pool_instances i
@@ -2281,6 +3024,8 @@ async function ensureApplicationSchema() {
     `;
     await tx`create unique index if not exists uq_space_expansion_pending on space_expansion_requests (space_id) where status = 'pending'`;
   });
+  await sql`alter table platform_users alter column portal_mode set default 'sites'`;
+  await sql`alter table platform_users alter column portal_mode set not null`;
   applicationSchemaReady = true;
 }
 
@@ -2301,7 +3046,9 @@ async function ensureBaseSchema() {
       to_regclass('public.spaces') as spaces,
       to_regclass('public.applications') as applications,
       to_regclass('public.application_profiles') as application_profiles,
-      to_regclass('public.space_expansion_requests') as space_expansion_requests
+      to_regclass('public.space_expansion_requests') as space_expansion_requests,
+      to_regclass('public.sites') as sites,
+      to_regclass('public.site_function_snapshots') as site_function_snapshots
   `;
   const present = existing[0] || {};
   if (BASE_TABLE_NAMES.every((name) => !!present[name])) {
@@ -3055,6 +3802,7 @@ async function overviewPayload(requestedRegionId = "") {
       shared_pg_id: stored.shared_pg_id || shared[0]?.pg_instance_id || "",
       mode: CLOUD_MODE,
       pool: stored.pool || firstPool?.config || DEFAULT_POOL_CONFIG,
+      site_defaults: await siteDefaultsConfig(),
       metadata_pg: {
         host: metadataStatus.host,
         port: metadataStatus.port,
@@ -3110,7 +3858,7 @@ async function setInstance(id: string, fields: Record<string, any>) {
   const allowed = new Set([
     "status", "supabase_instance_id", "pg_instance_id", "pg_tags", "vswitch_id",
     "cloud_status", "detail", "error", "is_deleted", "deleted_at",
-    "owner_user_id", "bound_user", "bound_app_id",
+    "owner_user_id", "bound_user", "bound_app_id", "space_id",
   ]);
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined || !allowed.has(key)) continue;
@@ -3151,7 +3899,7 @@ async function scheduleTask(task: any, step: string, progress: number, message: 
   await sql`update tasks set next_run_at = now() + make_interval(secs => ${seconds}) where id = ${task.id}`;
 }
 
-async function failTask(task: any, error: string, terminal = false) {
+async function failTask(task: any, error: string, terminal = false, markInstance = true) {
   const attempts = Number(task.attempts || 0) + 1;
   if (terminal || attempts >= 3) {
     await updateTask(task, {
@@ -3163,7 +3911,7 @@ async function failTask(task: any, error: string, terminal = false) {
       next_run_at: null,
     });
     await sql`update tasks set finished_at = now() where id = ${task.id}`;
-    if (task.target_id) {
+    if (markInstance && task.target_id) {
       await setInstance(task.target_id, { status: "Failed", error });
     }
   } else {
@@ -3578,8 +4326,39 @@ async function processAllocate(task: any, inst: any) {
       cloud_status: "Running",
       detail: JSON.stringify({ ...detail, network, cloud: data }),
     });
+    if (payload.site_id) {
+      const siteRows = await sql`select id, name from sites where id = ${String(payload.site_id)} and deleted_at is null limit 1`;
+      if (siteRows[0]) {
+        await createSiteTask(
+          sql,
+          "site_provision_namespace",
+          inst,
+          `初始化站点 ${siteRows[0].name}`,
+          { site_id: String(payload.site_id), cloud_mode: payload.cloud_mode || CLOUD_MODE, actor: payload.actor || "system" },
+          "provision",
+        );
+      }
+    }
     await finishTask(task, { instance_id: inst.id, status: "InUse", network });
   }
+}
+
+async function createSiteTask(
+  db: any,
+  kind: string,
+  inst: any,
+  title: string,
+  payload: Record<string, any>,
+  step = "provision",
+) {
+  const id = randomId();
+  await db`
+    insert into tasks
+      (id, kind, mode, pool_id, target_id, title, status, progress, message, payload, result, step, attempts, created_at)
+    values (${id}, ${kind}, ${inst.mode || "shared"}, ${inst.pool_id || null}, ${inst.id}, ${title},
+            'pending', 0, '等待 worker', ${JSON.stringify(payload)}::json, '{}'::json, ${step}, 0, now())
+  `;
+  return id;
 }
 
 async function releaseContinue(
@@ -3791,10 +4570,181 @@ async function processRelease(task: any, inst: any) {
       if (data.status !== "Stopped") return scheduleTask(task, "wait_stopped", 75, "等待实例停止", 8);
     }
     const appName = detail.bound_app_name || inst.bound_app_id;
+    if (payload.unreserve === true) {
+      const nextDetail = { ...detail };
+      delete nextDetail.reserved;
+      delete nextDetail.reserved_app_name;
+      delete nextDetail.reserved_user_id;
+      delete nextDetail.bound_app_name;
+      delete nextDetail.bound_app_description;
+      await setInstance(inst.id, {
+        status: "InCold",
+        cloud_status: "Stopped",
+        owner_user_id: null,
+        bound_user: null,
+        bound_app_id: null,
+        space_id: null,
+        detail: JSON.stringify(nextDetail),
+        error: null,
+      });
+      await finishTask(task, { instance_id: inst.id, status: "InCold", unreserved: true });
+      return;
+    }
     const nextDetail = { ...detail, reserved: true, reserved_app_name: appName, reserved_user_id: inst.owner_user_id };
     await setInstance(inst.id, { status: "InCold", cloud_status: "Stopped", detail: JSON.stringify(nextDetail), error: null });
     await finishTask(task, { instance_id: inst.id, status: "InCold" });
   }
+}
+
+async function processSiteProvision(task: any, inst: any) {
+  const payload = parseObject(task.payload);
+  const siteId = String(payload.site_id || "");
+  const rows = await sql`select * from sites where id = ${siteId} and deleted_at is null limit 1`;
+  const site: any = rows[0];
+  if (!site) {
+    await finishTask(task, { skipped: true });
+    return;
+  }
+  const adapter = cloudAdapter(payload.cloud_mode || CLOUD_MODE, inst.region_id);
+  const detail = parseObject(inst.detail);
+  const network = networkView(detail);
+  if (inst.status !== "InUse") throw new Error(`实例状态为 ${inst.status}，无法初始化站点`);
+  if (network.managed && network.state !== "applied") {
+    if (network.state === "error") throw new Error(`网络白名单配置失败：${network.last_error || "unknown"}`);
+    const result = parseObject(task.result);
+    const waits = Number(result.provision_wait_attempts || 0) + 1;
+    if (waits >= 60) throw new Error(`等待网络白名单就绪超时（${network.state}）`);
+    await updateTask(task, { result: JSON.stringify({ ...result, provision_wait_attempts: waits }) });
+    return scheduleTask(task, "provision", 20, `等待网络白名单就绪（${network.state}）`, 5);
+  }
+  const provisioned = await siteProvisionNamespace(inst, adapter, site);
+  await sql`
+    update sites
+    set status = 'pending_deploy',
+        public_url = ${provisioned.public_url || site.public_url || ""},
+        error = '',
+        updated_at = now()
+    where id = ${siteId} and deleted_at is null
+  `;
+  await finishTask(task, { site_id: siteId, status: "pending_deploy", public_url: provisioned.public_url });
+}
+
+async function processSiteDisable(task: any, inst: any) {
+  const payload = parseObject(task.payload);
+  const siteId = String(payload.site_id || "");
+  const rows = await sql`select * from sites where id = ${siteId} and deleted_at is null limit 1`;
+  const site: any = rows[0];
+  if (!site) {
+    await finishTask(task, { skipped: true });
+    return;
+  }
+  const adapter = cloudAdapter(payload.cloud_mode || CLOUD_MODE, inst.region_id);
+  await siteCaptureFunctionSnapshot(inst, adapter, site, String(payload.actor || "site-disable"));
+  await siteDeleteFunction(inst, adapter, site.function_slug);
+  await sql`
+    update sites set status = 'disabled', error = '', updated_at = now()
+    where id = ${siteId} and deleted_at is null
+  `;
+  await writeAuditEvent(inst.id, "site_disable", "停用站点并保存函数快照", {
+    site_id: siteId, site_name: site.name, function_slug: site.function_slug, actor: payload.actor || "system",
+  });
+  await finishTask(task, { site_id: siteId, status: "disabled" });
+}
+
+async function processSiteEnable(task: any, inst: any) {
+  const payload = parseObject(task.payload);
+  const siteId = String(payload.site_id || "");
+  const rows = await sql`select * from sites where id = ${siteId} and deleted_at is null limit 1`;
+  const site: any = rows[0];
+  if (!site) {
+    await finishTask(task, { skipped: true });
+    return;
+  }
+  const snapshots = await sql`
+    select * from site_function_snapshots
+    where site_id = ${siteId}
+    order by version desc limit 1
+  `;
+  const snapshot: any = snapshots[0];
+  if (!snapshot) throw new Error("站点没有可用函数快照，无法启用，请重新部署");
+  const adapter = cloudAdapter(payload.cloud_mode || CLOUD_MODE, inst.region_id);
+  await siteRestoreFunctionSnapshot(inst, adapter, site, snapshot);
+  await sql`
+    update sites
+    set status = 'active', error = '', last_deployed_at = now(), updated_at = now()
+    where id = ${siteId} and deleted_at is null
+  `;
+  await writeAuditEvent(inst.id, "site_enable", "从函数快照恢复并启用站点", {
+    site_id: siteId, site_name: site.name, function_slug: site.function_slug,
+    snapshot_version: snapshot.version, actor: payload.actor || "system",
+  });
+  await finishTask(task, { site_id: siteId, status: "active", snapshot_version: snapshot.version });
+}
+
+async function processSiteDelete(task: any, inst: any) {
+  const payload = parseObject(task.payload);
+  const siteId = String(payload.site_id || "");
+  const rows = await sql`select * from sites where id = ${siteId} limit 1`;
+  const site: any = rows[0];
+  if (!site) {
+    await finishTask(task, { skipped: true });
+    return;
+  }
+  const alreadyDeleted = Boolean(site.deleted_at || site.status === "deleted");
+  const adapter = cloudAdapter(payload.cloud_mode || CLOUD_MODE, inst.region_id);
+  if (!alreadyDeleted) {
+    await siteDeleteFunction(inst, adapter, site.function_slug);
+    await siteCleanupNamespace(inst, adapter, site);
+    await sql`delete from site_function_snapshots where site_id = ${siteId}`;
+    await sql`
+      update sites
+      set status = 'deleted', deleted_at = now(), error = '', updated_at = now()
+      where id = ${siteId}
+    `;
+  }
+  const archive = await withUserLock(site.owner_user_id, async (tx: any) => {
+    const apps = await tx`select * from applications where id = ${site.application_id} and deleted_at is null for update`;
+    const app: any = apps[0];
+    if (!app || app.kind !== "site_group") return { archived: false, release_task_id: null };
+    const remaining = await tx`
+      select count(*)::int as total from sites
+      where application_id = ${site.application_id} and deleted_at is null
+    `;
+    if (Number(remaining[0]?.total || 0) > 0) return { archived: false, release_task_id: null };
+    const instances = await tx`
+      select * from pool_instances
+      where bound_app_id = ${site.application_id} and is_deleted = false
+      order by created_at desc limit 1
+    `;
+    const bound: any = instances[0] || null;
+    await tx`update applications set deleted_at = now(), updated_at = now() where id = ${site.application_id}`;
+    let releaseTaskId: string | null = null;
+    if (bound) {
+      releaseTaskId = await createSiteTask(
+        tx,
+        "release",
+        bound,
+        `归还站点归档实例 ${app.name}`,
+        {
+          destroy: false,
+          unreserve: true,
+          site_group_archive: true,
+          application_id: site.application_id,
+          cloud_mode: parseObject(bound.detail).cloud_mode || CLOUD_MODE,
+          actor: payload.actor || "system",
+        },
+        "stop",
+      );
+    }
+    return { archived: true, release_task_id: releaseTaskId };
+  });
+  if (!alreadyDeleted || archive.archived) {
+    await writeAuditEvent(inst.id, "site_delete", alreadyDeleted ? "重试站点删除并归档资源" : "硬删除站点资源", {
+      site_id: siteId, site_name: site.name, schema_name: site.schema_name,
+      storage_bucket: site.storage_bucket, actor: payload.actor || "system", ...archive,
+    });
+  }
+  await finishTask(task, { site_id: siteId, status: "deleted", retried: alreadyDeleted, ...archive });
 }
 
 async function failAgentRuntimeBackfill(task: any, inst: any, adapter: any, message: string) {
@@ -4812,12 +5762,36 @@ async function workerTick() {
     else if (task.kind === "release") await processRelease(task, inst);
     else if (task.kind === "agent_runtime") await processAgentRuntimeBackfill(task, inst);
     else if (task.kind === "studio_credentials") await processStudioCredentialBackfill(task, inst);
+    else if (task.kind === "site_provision_namespace") await processSiteProvision(task, inst);
+    else if (task.kind === "site_disable") await processSiteDisable(task, inst);
+    else if (task.kind === "site_enable") await processSiteEnable(task, inst);
+    else if (task.kind === "site_delete") await processSiteDelete(task, inst);
     else if (["start", "stop", "restart", "sync"].includes(task.kind)) await processAction(task, inst);
     else {
       await finishTask(task, { skipped: true });
     }
     return { processed: 1, task_id: task.id, status: "ok" };
   } catch (err) {
+    const siteTask = ["site_provision_namespace", "site_disable", "site_enable", "site_delete"].includes(task.kind);
+    if (siteTask) {
+      const attempts = Number(task.attempts || 0) + 1;
+      const terminal = attempts >= 3;
+      await failTask(task, String(err), terminal, false);
+      if (terminal) {
+        const payload = parseObject(task.payload);
+        const siteId = String(payload.site_id || "");
+        if (siteId) {
+          if (task.kind === "site_provision_namespace" || task.kind === "site_delete") {
+            await sql`update sites set status = 'failed', error = ${String(err)}, updated_at = now() where id = ${siteId} and deleted_at is null`;
+          } else if (task.kind === "site_disable") {
+            await sql`update sites set status = 'active', error = ${String(err)}, updated_at = now() where id = ${siteId} and status = 'disabling'`;
+          } else if (task.kind === "site_enable") {
+            await sql`update sites set status = 'disabled', error = ${String(err)}, updated_at = now() where id = ${siteId} and status = 'enabling'`;
+          }
+        }
+      }
+      return { processed: 1, task_id: task.id, status: "error", error: String(err) };
+    }
     await failTask(task, String(err));
     return { processed: 1, task_id: task.id, status: "error", error: String(err) };
   }
@@ -4838,7 +5812,9 @@ async function drainWorker(maxMs = 20000) {
         select extract(epoch from (min(next_run_at) - now()))::float as wait_seconds
         from tasks where status in ('pending', 'running') and next_run_at is not null
       `;
-      const waitSeconds = Number(rows[0]?.wait_seconds);
+      const waitRow = rows[0];
+      if (!waitRow || waitRow.wait_seconds === null || waitRow.wait_seconds === undefined) break;
+      const waitSeconds = Number(waitRow.wait_seconds);
       const remaining = (maxMs - (Date.now() - started)) / 1000;
       if (!Number.isFinite(waitSeconds) || waitSeconds < 0 || waitSeconds > remaining) break;
       await new Promise((resolve) => setTimeout(resolve, Math.min(3000, Math.max(200, waitSeconds * 1000))));
@@ -5052,14 +6028,27 @@ async function handler(req: Request): Promise<Response> {
       const quota = await quotaSnapshot(ctx!.user);
       const instances = await portalInstances(ctx!.user.id);
       const apps = await applicationsForUser(ctx!.user.id);
+      const sites = ctx!.user.portal_mode === "sites" ? (await sitesForUser(ctx!.user.id)).map(siteRowPayload) : [];
+      const siteQuota = await siteQuotaSnapshot(ctx!.user);
+      const pendingRows = quota.allocation_mode === "per_space" && quota.space
+        ? await sql`
+            select * from space_expansion_requests
+            where space_id = ${quota.space.id} and status = 'pending'
+            order by created_at desc limit 1
+          `
+        : [];
       const idlePolicy = await idleReminderConfig();
       return json({
         user: ctx!.user,
+        portal_mode: ctx!.user.portal_mode,
         allocation_mode: quota.allocation_mode,
         quota: quota.quota,
         space: quota.space,
+        site_quota: siteQuota,
+        pending_expansion: pendingRows[0] || null,
         idle_policy: { idle_days: idlePolicy.idle_days },
         applications: apps,
+        sites,
         regions: await portalRegions(),
         instances,
         active_count: instances.filter((item: any) => item.status === "InUse").length,
@@ -5081,12 +6070,15 @@ async function handler(req: Request): Promise<Response> {
       const idlePolicy = await idleReminderConfig();
       return json({
         user: ctx!.user,
+        portal_mode: ctx!.user.portal_mode,
         allocation_mode: quota.allocation_mode,
         space: quota.space,
         quota: quota.quota,
+        site_quota: await siteQuotaSnapshot(ctx!.user),
         idle_policy: { idle_days: idlePolicy.idle_days },
         pending_expansion: pendingRows[0] || null,
         applications: await applicationsForUser(ctx!.user.id),
+        sites: ctx!.user.portal_mode === "sites" ? (await sitesForUser(ctx!.user.id)).map(siteRowPayload) : [],
         instances: await portalInstances(ctx!.user.id),
         fetched_at: new Date().toISOString(),
       });
@@ -5122,9 +6114,289 @@ async function handler(req: Request): Promise<Response> {
       return json({ id: result.id, space_id: quota.space.id, requested_instances: requested, status: "pending" });
     }
 
+    if ((path === "/api/v1/portal/sites" || path === "/api/portal/sites") && method === "GET") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:read")) return error("API Token 缺少 instances:read 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const sites = await sitesForUser(ctx!.user.id);
+      return json({ sites: sites.map(siteRowPayload), site_quota: await siteQuotaSnapshot(ctx!.user) });
+    }
+
+    if ((path === "/api/v1/portal/sites/lookup" || path === "/api/portal/sites/lookup") && method === "GET") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:read")) return error("API Token 缺少 instances:read 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const parsed = normalizeSiteName(url.searchParams.get("name") || "");
+      if (parsed.error) return error(parsed.error);
+      const rows = await sitesForUser(ctx!.user.id);
+      const row = rows.find((item: any) => String(item.name).toLowerCase() === parsed.value.toLowerCase());
+      return json({ exists: !!row, site: row ? siteRowPayload(row) : null });
+    }
+
+    if ((path === "/api/v1/portal/sites" || path === "/api/portal/sites") && method === "POST") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const body = await req.json();
+      const result: any = await createSiteForUser(ctx!.user, body);
+      if (result instanceof Response) return result;
+      await writeAuditEvent(result.instance_id || null, "site_create", `创建站点 ${result.site.name}`, {
+        site_id: result.site.id, site_name: result.site.name, task_id: result.task_id,
+        schema_name: result.site.schema_name, storage_bucket: result.site.storage_bucket, user: ctx!.user.username,
+      });
+      return json({ site: siteRowPayload(result.site), task_id: result.task_id });
+    }
+
+    if (/^\/api\/(v1\/)?portal\/sites\/[^/]+$/.test(path) && method === "GET") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:read")) return error("API Token 缺少 instances:read 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const id = path.split("/").pop();
+      const rows = await sitesForUser(ctx!.user.id);
+      const row = rows.find((item: any) => item.id === id);
+      if (!row) return error("站点不存在或不属于当前用户", 404);
+      return json(siteRowPayload(row));
+    }
+
+    if (/^\/api\/(v1\/)?portal\/sites\/[^/]+\/deploy-context$/.test(path) && method === "GET") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "credentials:read")) return error("API Token 缺少 credentials:read 权限", 403);
+      if (ctx!.scopes === null) return error("站点部署上下文包含服务端密钥，仅支持 API Token 调用", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const id = path.split("/").slice(-2)[0];
+      const rows = await sql`
+        select s.*, a.kind as application_kind, a.name as application_name,
+               i.id as instance_id, i.status as instance_status, i.detail as instance_detail,
+               i.region_id, i.mode, i.supabase_instance_id, i.pool_id, i.owner_user_id, i.space_id as instance_space_id
+        from sites s
+        join applications a on a.id = s.application_id
+        left join lateral (
+          select id, status, detail, region_id, mode, supabase_instance_id, pool_id, owner_user_id, space_id
+          from pool_instances
+          where bound_app_id = a.id and is_deleted = false
+          order by created_at desc limit 1
+        ) i on true
+        where s.id = ${id} and s.owner_user_id = ${ctx!.user.id} and s.deleted_at is null
+        limit 1
+      `;
+      const site: any = rows[0];
+      if (!site) return error("站点不存在或不属于当前用户", 404);
+      if (site.status === "provisioning") return error("站点资源正在准备中，请稍后重试", 409);
+      if (site.status === "disabled") return error("站点已停用，请先启用后再部署", 409);
+      if (!["pending_deploy", "active"].includes(site.status)) return error(`站点当前状态为 ${site.status}，暂不可部署`, 409);
+      if (!site.supabase_instance_id) return error("站点资源尚未创建完成", 409);
+      if (site.instance_status !== "InUse") return error("站点资源组实例未处于使用中", 409);
+      const instDetail = parseObject(site.instance_detail);
+      const network = networkView(instDetail);
+      if (network.managed && network.state !== "applied") {
+        return error(`网络白名单尚未就绪（${network.state}）`, 409);
+      }
+      const adapter = cloudAdapter(instDetail.cloud_mode || CLOUD_MODE, site.region_id);
+      const siteCtx = await siteInstanceContext(site, adapter);
+      await sql`
+        update sites
+        set public_url = ${siteCtx.base}, last_portal_activity_at = now(), updated_at = now()
+        where id = ${site.id}
+      `;
+      await touchApplicationForSite(site.id, ctx!.user.id);
+      await writeAuditEvent(site.instance_id, "site_deploy_context", "Agent 获取站点部署上下文", {
+        site_id: site.id, site_name: site.name, function_slug: site.function_slug,
+        schema_name: site.schema_name, storage_bucket: site.storage_bucket, user: ctx!.user.username,
+      });
+      return json({
+        site_id: site.id,
+        site_name: site.name,
+        site_description: site.description || "",
+        site_status: site.status,
+        function_slug: site.function_slug,
+        schema_name: site.schema_name,
+        storage_bucket: site.storage_bucket,
+        storage_prefix: site.storage_prefix || "",
+        supabase_url: siteCtx.base,
+        anon_key: siteCtx.anon_key,
+        service_key: siteCtx.service_key,
+        network: { mode: network.mode, state: network.state, cidrs: network.cidrs },
+        skill: "pool-supabase-deploy",
+        builder_skill: "rds-supabase-builder",
+        fetched_at: new Date().toISOString(),
+      }, 200, { "Cache-Control": "no-store" });
+    }
+
+    if (/^\/api\/(v1\/)?portal\/sites\/[^/]+$/.test(path) && method === "PATCH") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const id = path.split("/").pop();
+      const body = await req.json();
+      const parsed = normalizeAppDescription(body.description, "站点");
+      if (parsed.error) return error(parsed.error);
+      const rows = await sql`
+        select * from sites
+        where id = ${id} and owner_user_id = ${ctx!.user.id} and deleted_at is null limit 1
+      `;
+      if (!rows[0]) return error("站点不存在或不属于当前用户", 404);
+      await sql`
+        update sites
+        set description = ${parsed.value}, last_portal_activity_at = now(), updated_at = now()
+        where id = ${id}
+      `;
+      await touchApplicationForSite(id, ctx!.user.id);
+      const updated = await sitesForUser(ctx!.user.id);
+      const row = updated.find((item: any) => item.id === id) || { ...rows[0], description: parsed.value };
+      await writeAuditEvent(null, "site_update", "更新站点描述", {
+        site_id: id, description: parsed.value, user: ctx!.user.username,
+      });
+      return json(siteRowPayload(row));
+    }
+
+    if (/^\/api\/(v1\/)?portal\/sites\/[^/]+\/mark-active$/.test(path) && method === "POST") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const id = path.split("/").slice(-2)[0];
+      const rows = await sql`
+        select * from sites where id = ${id} and owner_user_id = ${ctx!.user.id} and deleted_at is null limit 1
+      `;
+      if (!rows[0]) return error("站点不存在或不属于当前用户", 404);
+      await sql`
+        update sites set last_portal_activity_at = now(), updated_at = now() where id = ${id}
+      `;
+      await sql`
+        update applications
+        set last_portal_activity_at = now(), last_instance_activity_at = now(),
+            last_idle_reminder_at = null, updated_at = now()
+        where id = ${rows[0].application_id}
+      `;
+      await writeAuditEvent(null, "site_mark_active", "用户标记站点为使用中", {
+        site_id: id, user: ctx!.user.username,
+      });
+      return json({ id, marked_active: true, marked_at: new Date().toISOString() });
+    }
+
+    if (/^\/api\/(v1\/)?portal\/sites\/[^/]+\/report-deployed$/.test(path) && method === "POST") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const id = path.split("/").slice(-2)[0];
+      const rows = await sql`
+        select * from sites where id = ${id} and owner_user_id = ${ctx!.user.id} and deleted_at is null limit 1
+      `;
+      const site: any = rows[0];
+      if (!site) return error("站点不存在或不属于当前用户", 404);
+      if (!["pending_deploy", "active"].includes(site.status)) return error(`站点当前状态为 ${site.status}，无法回报部署完成`, 409);
+      await sql`
+        update sites
+        set status = 'active', last_deployed_at = now(), last_portal_activity_at = now(), error = '', updated_at = now()
+        where id = ${id}
+      `;
+      await touchApplicationForSite(id, ctx!.user.id);
+      await writeAuditEvent(null, "site_deployed", "站点函数部署完成", {
+        site_id: id, function_slug: site.function_slug, user: ctx!.user.username,
+      });
+      const updated = await sitesForUser(ctx!.user.id);
+      return json(siteRowPayload(updated.find((item: any) => item.id === id) || site));
+    }
+
+    if (/^\/api\/(v1\/)?portal\/sites\/[^/]+\/(disable|enable)$/.test(path) && method === "POST") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const parts = path.split("/");
+      const action = parts.pop();
+      const id = parts.pop();
+      const rows = await sql`
+        select s.*, i.id as instance_id, i.detail as instance_detail, i.region_id, i.mode, i.pool_id, i.status as instance_status
+        from sites s
+        join applications a on a.id = s.application_id
+        left join lateral (
+          select id, detail, region_id, mode, pool_id, status
+          from pool_instances
+          where bound_app_id = a.id and is_deleted = false
+          order by created_at desc limit 1
+        ) i on true
+        where s.id = ${id} and s.owner_user_id = ${ctx!.user.id} and s.deleted_at is null
+        limit 1
+      `;
+      const site: any = rows[0];
+      if (!site) return error("站点不存在或不属于当前用户", 404);
+      if (!site.instance_id) return error("站点资源实例不存在", 409);
+      if (action === "disable") {
+        if (site.status !== "active") return error(`只有可用站点可以停用（当前状态 ${site.status}）`, 409);
+        await sql`update sites set status = 'disabling', error = '', updated_at = now() where id = ${id}`;
+        const taskId = await createSiteTask(
+          sql,
+          "site_disable",
+          { id: site.instance_id, mode: site.mode, pool_id: site.pool_id },
+          `停用站点 ${site.name}`,
+          { site_id: id, cloud_mode: parseObject(site.instance_detail).cloud_mode || CLOUD_MODE, actor: ctx!.user.username },
+          "disable",
+        );
+        await writeAuditEvent(site.instance_id, "site_disable_requested", "用户请求停用站点", {
+          site_id: id, task_id: taskId, user: ctx!.user.username,
+        });
+        return json({ site_id: id, task_id: taskId, status: "disabling" });
+      }
+      if (site.status !== "disabled") return error(`只有已停用站点可以启用（当前状态 ${site.status}）`, 409);
+      const snapshots = await sql`
+        select id from site_function_snapshots where site_id = ${id} order by version desc limit 1
+      `;
+      if (!snapshots[0]) return error("站点没有函数快照，无法启用，请重新部署", 409);
+      await sql`update sites set status = 'enabling', error = '', updated_at = now() where id = ${id}`;
+      const taskId = await createSiteTask(
+        sql,
+        "site_enable",
+        { id: site.instance_id, mode: site.mode, pool_id: site.pool_id },
+        `启用站点 ${site.name}`,
+        { site_id: id, cloud_mode: parseObject(site.instance_detail).cloud_mode || CLOUD_MODE, actor: ctx!.user.username },
+        "enable",
+      );
+      await writeAuditEvent(site.instance_id, "site_enable_requested", "用户请求启用站点", {
+        site_id: id, task_id: taskId, user: ctx!.user.username,
+      });
+      return json({ site_id: id, task_id: taskId, status: "enabling" });
+    }
+
+    if (/^\/api\/(v1\/)?portal\/sites\/[^/]+$/.test(path) && method === "DELETE") {
+      const ctx = await authenticate(req);
+      if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "sites") return error("当前账号未启用站点模式", 403);
+      const id = path.split("/").pop();
+      const rows = await sql`
+        select s.*, i.id as instance_id, i.detail as instance_detail, i.mode, i.pool_id
+        from sites s
+        join applications a on a.id = s.application_id
+        left join lateral (
+          select id, detail, mode, pool_id
+          from pool_instances
+          where bound_app_id = a.id and is_deleted = false
+          order by created_at desc limit 1
+        ) i on true
+        where s.id = ${id} and s.owner_user_id = ${ctx!.user.id} and s.deleted_at is null
+        limit 1
+      `;
+      const site: any = rows[0];
+      if (!site) return error("站点不存在或不属于当前用户", 404);
+      if (site.status === "deleting") return error("站点正在删除中", 409);
+      if (!site.instance_id) return error("站点资源实例不存在", 409);
+      await sql`update sites set status = 'deleting', error = '', updated_at = now() where id = ${id}`;
+      const taskId = await createSiteTask(
+        sql,
+        "site_delete",
+        { id: site.instance_id, mode: site.mode, pool_id: site.pool_id },
+        `删除站点 ${site.name}`,
+        { site_id: id, cloud_mode: parseObject(site.instance_detail).cloud_mode || CLOUD_MODE, actor: ctx!.user.username },
+        "delete",
+      );
+      await writeAuditEvent(site.instance_id, "site_delete_requested", "用户请求删除站点", {
+        site_id: id, site_name: site.name, task_id: taskId, user: ctx!.user.username,
+      });
+      return json({ site_id: id, task_id: taskId, status: "deleting" });
+    }
+
     if (/^\/api\/(v1\/)?portal\/applications\/[^/]+$/.test(path) && method === "PATCH") {
       const ctx = await authenticate(req);
       if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "apps") return error("当前账号为站点模式，请使用站点接口", 409);
       const id = path.split("/").pop();
       const body = await req.json();
       const parsed = normalizeAppDescription(body.description);
@@ -5133,7 +6405,7 @@ async function handler(req: Request): Promise<Response> {
         select a.*, i.id as instance_id
         from applications a
         left join pool_instances i on i.bound_app_id = a.id and i.is_deleted = false
-        where a.id = ${id} and a.owner_user_id = ${ctx!.user.id} and a.deleted_at is null
+        where a.id = ${id} and a.owner_user_id = ${ctx!.user.id} and a.deleted_at is null and a.kind = 'app'
         limit 1
       `;
       if (!rows[0]) return error("应用不存在或不属于当前用户", 404);
@@ -5151,12 +6423,13 @@ async function handler(req: Request): Promise<Response> {
     if (/^\/api\/(v1\/)?portal\/applications\/[^/]+\/mark-active$/.test(path) && method === "POST") {
       const ctx = await authenticate(req);
       if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "apps") return error("当前账号为站点模式，请使用站点接口", 409);
       const id = path.split("/").slice(-2)[0];
       const rows = await sql`
         select a.*, i.id as instance_id
         from applications a
         left join pool_instances i on i.bound_app_id = a.id and i.is_deleted = false
-        where a.id = ${id} and a.owner_user_id = ${ctx!.user.id} and a.deleted_at is null
+        where a.id = ${id} and a.owner_user_id = ${ctx!.user.id} and a.deleted_at is null and a.kind = 'app'
         limit 1
       `;
       if (!rows[0]) return error("应用不存在或不属于当前用户", 404);
@@ -5170,6 +6443,12 @@ async function handler(req: Request): Promise<Response> {
         application_id: id, user: ctx!.user.username,
       });
       return json({ id, marked_active: true, marked_at: new Date().toISOString() });
+    }
+
+    if (/^\/api\/(v1\/)?portal\/(instances|applications)(\/|$)/.test(path)) {
+      const ctx = await authenticate(req);
+      if (!ctx) return error("请先登录", 401);
+      if (ctx.user.portal_mode !== "apps") return error("当前账号为站点模式，请使用站点接口", 409);
     }
 
     if ((path === "/api/v1/portal/instances" || path === "/api/portal/instances") && method === "GET") {
@@ -5679,6 +6958,7 @@ async function handler(req: Request): Promise<Response> {
     if ((path === "/api/v1/portal/instances/apply" || path === "/api/portal/instances/apply") && method === "POST") {
       const ctx = await authenticate(req);
       if (!hasScope(ctx, "instances:apply")) return error("API Token 缺少 instances:apply 权限", 403);
+      if (ctx!.user.portal_mode !== "apps") return error("当前账号为站点模式，请使用站点接口", 409);
       const body = await req.json();
       const regionId = String(body.region_id || "");
       const mode = String(body.mode || "");
@@ -5904,6 +7184,7 @@ async function handler(req: Request): Promise<Response> {
     if (/^\/api\/(v1\/)?portal\/instances\/[^/]+\/release$/.test(path) && method === "POST") {
       const ctx = await authenticate(req);
       if (!hasScope(ctx, "instances:release")) return error("API Token 缺少 instances:release 权限", 403);
+      if (ctx!.user.portal_mode !== "apps") return error("当前账号为站点模式，请使用站点接口", 409);
       const id = path.split("/").slice(-2)[0];
       const rows = await sql`select * from pool_instances where id = ${id} and owner_user_id = ${ctx!.user.id} and is_deleted = false limit 1`;
       const inst: any = rows[0];
@@ -6405,6 +7686,7 @@ async function handler(req: Request): Promise<Response> {
       };
       return json({
         settings,
+        site_defaults: await siteDefaultsConfig(),
         credentials: credentialInfo(),
         mode: CLOUD_MODE,
         metadata,
@@ -6442,6 +7724,19 @@ async function handler(req: Request): Promise<Response> {
       const next = { ...stored };
       for (const key of ["region_id", "vpc_id", "vswitch_id", "zone_id", "shared_pg_id", "metadata_pg", "pool"]) {
         if (body[key] !== undefined) next[key] = body[key];
+      }
+      if (body.site_defaults !== undefined) {
+        const raw = parseObject(body.site_defaults);
+        const current = await siteDefaultsConfig();
+        const nextDefaults = {
+          region_id: raw.region_id !== undefined ? String(raw.region_id || "").trim() : current.region_id,
+          pool_mode: raw.pool_mode !== undefined ? (raw.pool_mode === "single" ? "single" : "shared") : current.pool_mode,
+          max_sites_per_application: raw.max_sites_per_application !== undefined
+            ? Math.max(1, Math.min(SITE_MAX_PER_APPLICATION_DEFAULT, Math.floor(Number(raw.max_sites_per_application) || SITE_MAX_PER_APPLICATION_DEFAULT)))
+            : current.max_sites_per_application,
+        };
+        await configSet("site_defaults", nextDefaults);
+        await writeAuditEvent(null, "site_defaults_update", "更新站点模式默认配置", nextDefaults);
       }
       await configSet("settings", next);
       if (body.metadata_pg !== undefined) await configSet("metadata_pg", body.metadata_pg);
@@ -6692,11 +7987,12 @@ async function handler(req: Request): Promise<Response> {
     if (path === "/api/admin/users" && method === "GET") {
       if (!(await requireAdmin(req))) return error("需要管理员权限", 403);
       const rows = await sql`
-        select u.id, u.username, u.display_name, u.role, u.enabled,
+        select u.id, u.username, u.display_name, u.role, u.enabled, u.portal_mode,
                u.allocation_mode, u.instance_quota, u.created_at, u.last_login_at,
                s.id as space_id, s.name as space_name, s.max_instances as space_max_instances,
                (select count(*)::int from pool_instances i where i.owner_user_id = u.id and i.is_deleted = false) as used_instances,
-               (select count(*)::int from applications a where a.owner_user_id = u.id and a.deleted_at is null) as application_count
+               (select count(*)::int from applications a where a.owner_user_id = u.id and a.deleted_at is null and a.kind = 'app') as application_count,
+               (select count(*)::int from sites st where st.owner_user_id = u.id and st.deleted_at is null) as site_count
         from platform_users u
         left join lateral (
           select id, name, max_instances from spaces
@@ -6710,6 +8006,7 @@ async function handler(req: Request): Promise<Response> {
           ...publicUser(row),
           used_instances: Number(row.used_instances || 0),
           application_count: Number(row.application_count || 0),
+          site_count: Number(row.site_count || 0),
           space: row.space_id ? {
             id: row.space_id,
             name: row.space_name,
@@ -6726,12 +8023,37 @@ async function handler(req: Request): Promise<Response> {
       if (username.length < 3 || username.length > 40) return error("用户名长度需为 3~40 个字符");
       if (String(body.password || "").length < 8) return error("密码至少 8 位");
       const role = ["admin", "user"].includes(body.role) ? body.role : "user";
-      const rows = await sql`
-        insert into platform_users (id, username, display_name, password_hash, role, enabled, token_version, created_at, updated_at)
-        values (${randomId()}, ${username}, ${body.display_name || username}, ${await hashPassword(String(body.password))}, ${role}, true, 0, now(), now())
-        returning id, username, display_name, role, enabled, allocation_mode, instance_quota, created_at, last_login_at
-      `;
-      return json(publicUser(rows[0]));
+      const portalMode = role === "admin"
+        ? "apps"
+        : (PORTAL_MODES.includes(body.portal_mode) ? body.portal_mode : "sites");
+      const allocationMode = role === "admin"
+        ? "per_app"
+        : (["per_app", "per_space"].includes(body.allocation_mode)
+          ? body.allocation_mode
+          : (portalMode === "sites" ? "per_space" : "per_app"));
+      const quotaValue = Math.max(0, Math.floor(Number(body.instance_quota || 0)));
+      const spaceMax = body.space_max_instances === undefined
+        ? (allocationMode === "per_space" ? 1 : 0)
+        : Math.max(0, Math.floor(Number(body.space_max_instances) || 0));
+      const userId = randomId();
+      const created = await sql.begin(async (tx: any) => {
+        const rows = await tx`
+          insert into platform_users
+            (id, username, display_name, password_hash, role, enabled, portal_mode, allocation_mode, instance_quota, token_version, created_at, updated_at)
+          values (${userId}, ${username}, ${body.display_name || username}, ${await hashPassword(String(body.password))},
+                  ${role}, true, ${portalMode}, ${allocationMode}, ${quotaValue}, 0, now(), now())
+          returning id, username, display_name, role, enabled, portal_mode, allocation_mode, instance_quota, created_at, last_login_at
+        `;
+        if (allocationMode === "per_space") {
+          const spaceId = randomId();
+          await tx`
+            insert into spaces (id, owner_user_id, name, max_instances, status, created_at, updated_at)
+            values (${spaceId}, ${userId}, '默认空间', ${spaceMax}, 'active', now(), now())
+          `;
+        }
+        return rows[0];
+      });
+      return json(publicUser(created));
     }
 
     if (/^\/api\/admin\/users\/[^/]+$/.test(path) && method === "PATCH") {
@@ -6743,6 +8065,20 @@ async function handler(req: Request): Promise<Response> {
       if (!target) return error("用户不存在", 404);
       const nextRole = body.role ?? target.role;
       const nextEnabled = body.enabled ?? target.enabled;
+      const nextPortalMode = body.portal_mode ?? target.portal_mode ?? (target.role === "admin" ? "apps" : "sites");
+      if (!PORTAL_MODES.includes(nextPortalMode)) return error("portal_mode 无效");
+      if (nextPortalMode !== (target.portal_mode || "sites")) {
+        const resources = await sql`
+          select
+            (select count(*)::int from sites where owner_user_id = ${id} and deleted_at is null) as sites,
+            (select count(*)::int from applications where owner_user_id = ${id} and deleted_at is null) as applications,
+            (select count(*)::int from pool_instances where owner_user_id = ${id} and is_deleted = false) as instances
+        `;
+        const used = resources[0] || {};
+        if (Number(used.sites || 0) > 0 || Number(used.applications || 0) > 0 || Number(used.instances || 0) > 0) {
+          return error("账号已有资源，不支持在站点模式与应用模式之间切换；请新建账号", 409);
+        }
+      }
       const nextMode = body.allocation_mode ?? target.allocation_mode ?? "per_app";
       if (!["per_app", "per_space"].includes(nextMode)) return error("allocation_mode 无效");
       if (target.role === "admin" && (nextRole !== "admin" || !nextEnabled)) {
@@ -6761,13 +8097,14 @@ async function handler(req: Request): Promise<Response> {
             display_name = ${body.display_name ?? target.display_name},
             role = ${nextRole},
             enabled = ${nextEnabled},
+            portal_mode = ${nextPortalMode},
             allocation_mode = ${nextMode},
             instance_quota = ${Math.floor(quotaValue)},
             password_hash = ${passwordHash},
-            token_version = ${body.password || body.role !== undefined || body.enabled !== undefined || body.allocation_mode !== undefined ? Number(target.token_version || 0) + 1 : Number(target.token_version || 0)},
+            token_version = ${body.password || body.role !== undefined || body.enabled !== undefined || body.allocation_mode !== undefined || nextPortalMode !== (target.portal_mode || "sites") ? Number(target.token_version || 0) + 1 : Number(target.token_version || 0)},
             updated_at = now()
           where id = ${id}
-          returning id, username, display_name, role, enabled, allocation_mode, instance_quota, created_at, last_login_at
+          returning id, username, display_name, role, enabled, portal_mode, allocation_mode, instance_quota, created_at, last_login_at
         `;
         if (nextMode === "per_space") {
           const usedRows = await tx`select count(*)::int as total from pool_instances where owner_user_id = ${id} and is_deleted = false`;
@@ -6793,6 +8130,134 @@ async function handler(req: Request): Promise<Response> {
         return rows[0];
       });
       return json(publicUser(updated));
+    }
+
+    if (path === "/api/admin/sites" && method === "GET") {
+      if (!(await requireAdmin(req))) return error("需要管理员权限", 403);
+      const includeDeleted = url.searchParams.get("include_deleted") === "1";
+      const rows = await sql`
+        select s.*, u.username, u.display_name,
+               a.name as application_name, a.kind as application_kind,
+               i.id as instance_id, i.status as instance_status, i.region_id, i.mode, i.pool_id
+        from sites s
+        left join platform_users u on u.id = s.owner_user_id
+        left join applications a on a.id = s.application_id
+        left join lateral (
+          select id, status, region_id, mode, pool_id
+          from pool_instances
+          where bound_app_id = s.application_id and is_deleted = false
+          order by created_at desc limit 1
+        ) i on true
+        where (${includeDeleted ? true : false} or s.deleted_at is null)
+        order by s.created_at desc
+        limit 500
+      `;
+      return json({
+        sites: rows.map((row: any) => ({
+          ...siteRowPayload(row),
+          owner_user_id: row.owner_user_id,
+          owner_username: row.username || null,
+          owner_display_name: row.display_name || null,
+          application_id: row.application_id,
+          application_name: row.application_name || null,
+          application_kind: row.application_kind || "site_group",
+          instance_id: row.instance_id || null,
+          instance_status: row.instance_status || null,
+          region_id: row.region_id || null,
+          mode: row.mode || null,
+          deleted_at: row.deleted_at || null,
+        })),
+      });
+    }
+
+    if (/^\/api\/admin\/sites\/[^/]+\/(disable|enable)$/.test(path) && method === "POST") {
+      const admin = await requireAdmin(req);
+      if (!admin) return error("需要管理员权限", 403);
+      const parts = path.split("/");
+      const action = parts.pop();
+      const id = parts.pop();
+      const body = await req.json().catch(() => ({}));
+      const rows = await sql`
+        select s.*, i.id as instance_id, i.detail as instance_detail, i.mode, i.pool_id, i.status as instance_status
+        from sites s
+        left join lateral (
+          select id, detail, mode, pool_id, status
+          from pool_instances
+          where bound_app_id = s.application_id and is_deleted = false
+          order by created_at desc limit 1
+        ) i on true
+        where s.id = ${id} and s.deleted_at is null limit 1
+      `;
+      const site: any = rows[0];
+      if (!site) return error("站点不存在", 404);
+      if (!site.instance_id) return error("站点资源实例不存在", 409);
+      if (action === "disable") {
+        if (site.status !== "active") return error(`只有可用站点可以停用（当前状态 ${site.status}）`, 409);
+        await sql`update sites set status = 'disabling', error = '', updated_at = now() where id = ${id}`;
+        const taskId = await createSiteTask(
+          sql, "site_disable",
+          { id: site.instance_id, mode: site.mode, pool_id: site.pool_id },
+          `停用站点 ${site.name}`,
+          { site_id: id, cloud_mode: parseObject(site.instance_detail).cloud_mode || CLOUD_MODE, actor: admin.user.username },
+          "disable",
+        );
+        await writeAuditEvent(site.instance_id, "site_disable_requested", "管理员请求停用站点", {
+          site_id: id, task_id: taskId, admin: admin.user.username, ...(body.note ? { note: String(body.note).slice(0, 300) } : {}),
+        });
+        return json({ site_id: id, task_id: taskId, status: "disabling" });
+      }
+      if (site.status !== "disabled") return error(`只有已停用站点可以启用（当前状态 ${site.status}）`, 409);
+      const snapshots = await sql`
+        select id from site_function_snapshots where site_id = ${id} order by version desc limit 1
+      `;
+      if (!snapshots[0]) return error("站点没有函数快照，无法启用，请重新部署", 409);
+      await sql`update sites set status = 'enabling', error = '', updated_at = now() where id = ${id}`;
+      const taskId = await createSiteTask(
+        sql, "site_enable",
+        { id: site.instance_id, mode: site.mode, pool_id: site.pool_id },
+        `启用站点 ${site.name}`,
+        { site_id: id, cloud_mode: parseObject(site.instance_detail).cloud_mode || CLOUD_MODE, actor: admin.user.username },
+        "enable",
+      );
+      await writeAuditEvent(site.instance_id, "site_enable_requested", "管理员请求启用站点", {
+        site_id: id, task_id: taskId, admin: admin.user.username,
+      });
+      return json({ site_id: id, task_id: taskId, status: "enabling" });
+    }
+
+    if (/^\/api\/admin\/sites\/[^/]+$/.test(path) && method === "DELETE") {
+      const admin = await requireAdmin(req);
+      if (!admin) return error("需要管理员权限", 403);
+      const id = path.split("/").pop();
+      const body = await req.json().catch(() => ({}));
+      const rows = await sql`
+        select s.*, i.id as instance_id, i.detail as instance_detail, i.mode, i.pool_id
+        from sites s
+        left join lateral (
+          select id, detail, mode, pool_id
+          from pool_instances
+          where bound_app_id = s.application_id and is_deleted = false
+          order by created_at desc limit 1
+        ) i on true
+        where s.id = ${id} and s.deleted_at is null limit 1
+      `;
+      const site: any = rows[0];
+      if (!site) return error("站点不存在", 404);
+      if (site.status === "deleting") return error("站点正在删除中", 409);
+      if (!site.instance_id) return error("站点资源实例不存在", 409);
+      await sql`update sites set status = 'deleting', error = '', updated_at = now() where id = ${id}`;
+      const taskId = await createSiteTask(
+        sql, "site_delete",
+        { id: site.instance_id, mode: site.mode, pool_id: site.pool_id },
+        `删除站点 ${site.name}`,
+        { site_id: id, cloud_mode: parseObject(site.instance_detail).cloud_mode || CLOUD_MODE, actor: admin.user.username },
+        "delete",
+      );
+      await writeAuditEvent(site.instance_id, "site_delete_requested", "管理员请求删除站点", {
+        site_id: id, site_name: site.name, task_id: taskId, admin: admin.user.username,
+        ...(body.note ? { note: String(body.note).slice(0, 300) } : {}),
+      });
+      return json({ site_id: id, task_id: taskId, status: "deleting" });
     }
 
     if (path === "/api/idle-reminders/config" && method === "GET") {
@@ -7398,6 +8863,7 @@ async function handler(req: Request): Promise<Response> {
       const ctx = await authenticate(req);
       if (!hasScope(ctx, "credentials:read")) return error("API Token 缺少 credentials:read 权限", 403);
       if (ctx!.scopes === null) return error("部署上下文包含服务端密钥，仅支持 API Token 调用", 403);
+      if (ctx!.user.portal_mode !== "apps") return error("当前账号为站点模式，请使用站点部署上下文", 409);
       const id = path.split("/").slice(-2)[0];
       const rows = await sql`select * from pool_instances where id = ${id} and owner_user_id = ${ctx!.user.id} and is_deleted = false limit 1`;
       const inst: any = rows[0];

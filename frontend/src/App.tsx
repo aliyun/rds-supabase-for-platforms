@@ -4,12 +4,14 @@ import { DashboardPage } from "./pages/Dashboard";
 import { GlobalOverviewPage } from "./pages/GlobalOverview";
 import { PoolsPage } from "./pages/Pools";
 import { InstancesPage } from "./pages/Instances";
+import { AdminSitesPage } from "./pages/AdminSites";
 import { CapacityPage } from "./pages/Capacity";
 import { TasksPage } from "./pages/Tasks";
 import { SettingsPage } from "./pages/Settings";
 import { BillingPage } from "./pages/Billing";
 import { UsersPage } from "./pages/Users";
 import { PortalApp } from "./pages/Portal";
+import { SitePortalApp } from "./pages/SitePortal";
 import { BootstrapPage, LoginPage } from "./pages/Login";
 import { useAuth } from "./lib/auth";
 import { AppDataProvider } from "./lib/store";
@@ -39,9 +41,10 @@ export default function App() {
   if (status.bootstrap_required) return <BootstrapPage />;
   if (!status.authenticated || !user) return <LoginPage />;
   if (user.role === "user") {
+    const PortalEntry = user.portal_mode === "sites" ? SitePortalApp : PortalApp;
     return (
       <Routes>
-        <Route path="/portal" element={<PortalApp />} />
+        <Route path="/portal" element={<PortalEntry />} />
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
     );
@@ -61,6 +64,7 @@ function AdminRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="pools" element={<PoolsPage />} />
         <Route path="instances" element={<InstancesPage />} />
+        <Route path="sites" element={<AdminSitesPage />} />
         <Route path="capacity" element={<CapacityPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="settings" element={<SettingsPage />} />

@@ -13,7 +13,7 @@ import {
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { cx, formatDateTime, relativeTime } from "../lib/format";
-import type { AllocationMode, PlatformRole, PlatformUser, SpaceExpansionRequest } from "../lib/types";
+import type { AllocationMode, PlatformRole, PlatformUser, PortalMode, SpaceExpansionRequest } from "../lib/types";
 import {
   Badge,
   Button,
@@ -93,6 +93,8 @@ export function UsersPage() {
       user: users.filter((item) => item.role === "user").length,
       enabled: users.filter((item) => item.enabled).length,
       space: users.filter((item) => item.allocation_mode === "per_space").length,
+      sites: users.filter((item) => (item.portal_mode || "sites") === "sites" && item.role === "user").length,
+      apps: users.filter((item) => item.portal_mode === "apps" && item.role === "user").length,
     }),
     [users],
   );
@@ -122,8 +124,8 @@ export function UsersPage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Summary label="管理员" value={counts.admin} icon={<ShieldCheck size={15} />} tone="cyan" />
-        <Summary label="使用者" value={counts.user} icon={<UserRound size={15} />} tone="violet" />
+        <Summary label="站点模式" value={counts.sites} icon={<UserRound size={15} />} tone="cyan" />
+        <Summary label="应用模式" value={counts.apps} icon={<UserRound size={15} />} tone="violet" />
         <Summary label="个人空间" value={counts.space} icon={<Layers size={15} />} tone="violet" />
         <Summary
           label="启用账号"
@@ -202,6 +204,7 @@ export function UsersPage() {
                 <tr>
                   <th className="px-4 py-2.5 font-normal">账号</th>
                   <th className="px-3 py-2.5 font-normal">角色</th>
+                  <th className="px-3 py-2.5 font-normal">门户模式</th>
                   <th className="px-3 py-2.5 font-normal">分配模式</th>
                   <th className="px-3 py-2.5 font-normal">配额 / 空间</th>
                   <th className="px-3 py-2.5 font-normal">状态</th>
@@ -250,6 +253,17 @@ export function UsersPage() {
                     <td className="px-3 py-3">
                       <Badge
                         className={
+                          (item.portal_mode || "sites") === "sites"
+                            ? "border-cyan/25 bg-cyan/[0.07] text-cyan-300"
+                            : "border-violet/25 bg-violet/[0.07] text-violet"
+                        }
+                      >
+                        {(item.portal_mode || "sites") === "sites" ? "站点" : "应用"}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-3">
+                      <Badge
+                        className={
                           item.allocation_mode === "per_space"
                             ? "border-violet/25 bg-violet/[0.07] text-violet"
                             : "border-edge bg-white/[0.03] text-slate-400"
@@ -264,7 +278,10 @@ export function UsersPage() {
                           <div className="text-[11px] text-slate-300">
                             已用 {item.used_instances ?? 0} / {item.space?.max_instances ?? 0}
                           </div>
-                          <div className="text-[10px] text-slate-600">{item.space?.name || "未配置空间"}</div>
+                          <div className="text-[10px] text-slate-600">
+                            {item.space?.name || "未配置空间"}
+                            {(item.portal_mode || "sites") === "sites" ? ` · ${item.site_count ?? 0} 个站点` : ""}
+                          </div>
                         </>
                       ) : (
                         <>
@@ -272,7 +289,11 @@ export function UsersPage() {
                             已用 {item.used_instances ?? 0} /{" "}
                             {item.instance_quota ? item.instance_quota : "不限"}
                           </div>
-                          <div className="text-[10px] text-slate-600">{item.application_count ?? 0} 个应用</div>
+                          <div className="text-[10px] text-slate-600">
+                            {(item.portal_mode || "sites") === "sites"
+                              ? `${item.site_count ?? 0} 个站点`
+                              : `${item.application_count ?? 0} 个应用`}
+                          </div>
                         </>
                       )}
                     </td>
@@ -342,6 +363,10 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<PlatformRole>("user");
+  const [portalMode, setPortalMode] = useState<PortalMode>("sites");
+  const [allocationMode, setAllocationMode] = useState<AllocationMode>("per_space");
+  const [spaceMax, setSpaceMax] = useState(1);
+  const [instanceQuota, setInstanceQuota] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -351,6 +376,10 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
       setDisplayName("");
       setPassword("");
       setRole("user");
+      setPortalMode("sites");
+      setAllocationMode("per_space");
+      setSpaceMax(1);
+      setInstanceQuota(0);
       setError(null);
     }
   }, [open]);
@@ -359,7 +388,20 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
     setSaving(true);
     setError(null);
     try {
-      await api.createPlatformUser({ username, display_name: displayName, password, role });
+      await api.createPlatformUser({
+        username,
+        display_name: displayName,
+        password,
+        role,
+        ...(role === "user"
+          ? {
+              portal_mode: portalMode,
+              allocation_mode: allocationMode,
+              instance_quota: instanceQuota,
+              space_max_instances: spaceMax,
+            }
+          : {}),
+      });
       push("success", "账号已创建");
       onCreated();
     } catch (err) {
@@ -418,19 +460,69 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
             autoComplete="new-password"
           />
         </Field>
-        <Field label="角色">
-          <Select value={role} onChange={(event) => setRole(event.target.value as PlatformRole)}>
-            <option value="user">使用者 · 仅资源门户</option>
-            <option value="admin">管理员 · 完整控制台</option>
-          </Select>
-        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="角色">
+            <Select value={role} onChange={(event) => setRole(event.target.value as PlatformRole)}>
+              <option value="user">使用者 · 仅资源门户</option>
+              <option value="admin">管理员 · 完整控制台</option>
+            </Select>
+          </Field>
+          <Field label="门户模式" hint="站点模式屏蔽应用/实例等底层概念">
+            <Select
+              value={portalMode}
+              onChange={(event) => {
+                const next = event.target.value as PortalMode;
+                setPortalMode(next);
+                setAllocationMode(next === "sites" ? "per_space" : "per_app");
+              }}
+            >
+              <option value="sites">站点模式 · sites（默认）</option>
+              <option value="apps">应用模式 · apps</option>
+            </Select>
+          </Field>
+        </div>
+        {role === "user" ? (
+          <>
+            <Field label="分配模式" hint="站点模式默认个人空间；应用模式默认按应用">
+              <Select
+                value={allocationMode}
+                onChange={(event) => setAllocationMode(event.target.value as AllocationMode)}
+              >
+                <option value="per_space">个人空间 · per_space</option>
+                <option value="per_app">按应用/账号 · per_app</option>
+              </Select>
+            </Field>
+            {allocationMode === "per_space" ? (
+              <Field
+                label={portalMode === "sites" ? "空间站点额度" : "空间实例额度"}
+                hint={portalMode === "sites" ? "每 1 份额度可承载 5 个站点；可稍后在编辑账号中调整" : "切换后将创建默认空间"}
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  value={spaceMax}
+                  onChange={(event) => setSpaceMax(Math.max(0, Number(event.target.value) || 0))}
+                />
+              </Field>
+            ) : (
+              <Field label="实例配额" hint="0 表示不限制">
+                <Input
+                  type="number"
+                  min={0}
+                  value={instanceQuota}
+                  onChange={(event) => setInstanceQuota(Math.max(0, Number(event.target.value) || 0))}
+                />
+              </Field>
+            )}
+          </>
+        ) : null}
         {error ? (
           <div className="rounded-lg border border-rose/30 bg-rose/[0.07] px-3 py-2.5 text-[11px] text-rose">
             {error}
           </div>
         ) : null}
         <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
-          使用者不能访问管理端 API、成本或任务日志；也不能删除实例，只能归还给原应用复用。
+          门户模式创建后不做资源迁移；站点模式默认个人空间，也可改为按账号配额。使用者不能访问管理端 API、成本或任务日志。
         </div>
       </div>
     </Modal>
@@ -450,6 +542,7 @@ function EditUserModal({
   const [displayName, setDisplayName] = useState(target.display_name);
   const [role, setRole] = useState<PlatformRole>(target.role);
   const [enabled, setEnabled] = useState(target.enabled);
+  const [portalMode, setPortalMode] = useState<PortalMode>(target.portal_mode || "sites");
   const [allocationMode, setAllocationMode] = useState<AllocationMode>(target.allocation_mode || "per_app");
   const [instanceQuota, setInstanceQuota] = useState(target.instance_quota || 0);
   const [spaceMax, setSpaceMax] = useState(
@@ -459,6 +552,7 @@ function EditUserModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rollbackLocked = target.allocation_mode === "per_space" && allocationMode === "per_app";
+  const hasResources = (target.used_instances ?? 0) + (target.application_count ?? 0) + (target.site_count ?? 0) > 0;
 
   const submit = async () => {
     if (rollbackLocked) {
@@ -472,6 +566,7 @@ function EditUserModal({
         display_name: displayName,
         role,
         enabled,
+        portal_mode: portalMode,
         allocation_mode: allocationMode,
         ...(allocationMode === "per_app" ? { instance_quota: instanceQuota } : { space_max_instances: spaceMax }),
         ...(password ? { password } : {}),
@@ -515,6 +610,23 @@ function EditUserModal({
           <Select value={role} onChange={(event) => setRole(event.target.value as PlatformRole)}>
             <option value="user">使用者 · 仅资源门户</option>
             <option value="admin">管理员 · 完整控制台</option>
+          </Select>
+        </Field>
+        <Field
+          label="门户模式"
+          hint={
+            hasResources
+              ? "账号已有资源，不支持在站点模式与应用模式之间切换"
+              : "无资源账号可切换；两种模式之间不做资源迁移"
+          }
+        >
+          <Select
+            value={portalMode}
+            disabled={hasResources}
+            onChange={(event) => setPortalMode(event.target.value as PortalMode)}
+          >
+            <option value="sites">站点模式 · sites</option>
+            <option value="apps">应用模式 · apps</option>
           </Select>
         </Field>
         <Field

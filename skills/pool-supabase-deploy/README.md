@@ -1,48 +1,33 @@
 # pool-supabase-deploy
 
-使用者侧的薄 Skill：从资源门户用 PAT 获取部署上下文，再把建表、RLS、Edge Function 交给 `rds-supabase-builder`。
+在 RDS Supabase For Platforms 门户上部署站点或应用的独立 Skill 包。
 
-## 文件
+- `SKILL.md`：Agent 使用的完整流程和限制
+- `scripts/fetch_site_context.py`：站点模式查重、创建/覆盖、等待资源就绪并获取站点部署上下文
+- `scripts/report_site_deployed.py`：站点函数部署完成后上报站点为 active
+- `scripts/fetch_deploy_context.py`：应用模式的实例部署上下文
+- 完整发布包内含 `rds-supabase-builder`，负责 SQL、RLS、CRUD 验证、Storage 与 Edge Function 部署
 
-- `SKILL.md`：Agent 主流程与常见错误
-- `scripts/fetch_deploy_context.py`：调用门户 `deploy-context`，写入 0600 的 `.deploy.env`
-- 依赖：`rds-supabase-builder` 技能包
-
-## 安装
-
-发布时生成的 zip 会同时包含 `pool-supabase-deploy/` 和 `rds-supabase-builder/`（如果提供了 builder 包）。解压后把两个目录一起复制到 Agent 的 skills 目录，例如：
-
-```bash
-# Qoder 全局
-cp -R pool-supabase-deploy rds-supabase-builder ~/.qoder/skills/
-# 或项目级
-cp -R pool-supabase-deploy rds-supabase-builder <项目>/.qoder/skills/
-```
-
-如果拿到的是源码目录或仅含本 Skill 的包，还需要单独安装 `rds-supabase-builder`。部分 Agent 的 zip 安装器只识别单 Skill 包；遇到这种情况请先解压合并包，再分别复制两个目录。安装后 `/skills reload`（或重启）生效。
-
-## 环境
+## 站点模式（sites）
 
 ```bash
 export POOL_DEPLOY_URL="https://<控制面域名>/functions/v1/pool-api"
 export POOL_DEPLOY_TOKEN="pctl_xxx"
+
+python3 scripts/fetch_site_context.py --name "员工问卷" --description "收集员工反馈" --env-file .deploy.env
+set -a; . ./.deploy.env; set +a
+# 在 $RDS_SUPABASE_SCHEMA 下建表并配置 RLS，然后部署到 $RDS_SITE_FUNCTION_SLUG
+python3 scripts/report_site_deployed.py --site-id "$RDS_SITE_ID"
+rm -f .deploy.env
 ```
 
-Token 至少需要 `instances:read`、`credentials:read`；Agent 出口 IP 需在实例白名单中。
-
-## 打包发布
-
-在仓库根目录执行：
+## 应用模式（apps）
 
 ```bash
-RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.5
+python3 scripts/fetch_deploy_context.py --instance <instance_id> --env-file .deploy.env
 ```
 
-产物在 `edge/.build/release/`：`pool-supabase-deploy-v0.1.5.zip` 和 `.sha256`，zip 内同时包含两个 Skill。UI 构建会把同一个包放到 `frontend/public/skills/`，由 `pool-ui` 同源提供；产物不含任何密钥或实例地址。
+部署产物边界：
 
-## 安全
-
-- Service Key 只允许在 Agent/服务端使用，不进入前端、仓库和日志。
-- `fetch_deploy_context.py` 默认只打印脱敏信息；`.deploy.env` 用完立即删除。
-- `--json` 和 `--print-env` 会输出完整密钥，仅在受控终端使用。
+- 站点模式：所有业务表写入站点独立 Schema，不使用 `public`；对象存储使用站点独立 Bucket/前缀。
+- 两种模式都不把 `REDIS_URL`、Service Key 或 Token 写入仓库或前端。

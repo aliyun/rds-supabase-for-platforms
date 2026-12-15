@@ -25,6 +25,7 @@ const NAV_ITEMS = [
   { to: "/", label: "地域总览", icon: LayoutDashboard, eyebrow: "OVERVIEW" },
   { to: "/pools", label: "地域与资源池", icon: Layers, eyebrow: "POOLS" },
   { to: "/instances", label: "实例管理", icon: Boxes, eyebrow: "INSTANCES" },
+  { to: "/sites", label: "站点管理", icon: Globe2, eyebrow: "SITES" },
   { to: "/capacity", label: "容量管理", icon: Gauge, eyebrow: "CAPACITY" },
   { to: "/tasks", label: "任务与日志", icon: ScrollText, eyebrow: "OPERATIONS" },
   { to: "/users", label: "平台账号", icon: UsersRound, eyebrow: "IDENTITY" },
@@ -75,8 +76,8 @@ export function Layout() {
         <div className="flex items-center gap-3 px-5 py-5">
           <PoolMark />
           <div>
-            <div className="display-title text-[15px] font-semibold tracking-wide text-white">POOL CONTROL</div>
-            <div className="text-[10px] uppercase tracking-[0.22em] text-slate-400">RDS Supabase</div>
+            <div className="display-title text-[14px] font-semibold tracking-wide text-white">RDS Supabase</div>
+            <div className="text-[9px] uppercase tracking-[0.18em] text-slate-400">For Platforms</div>
           </div>
         </div>
         <div className="mx-4 mb-2 h-px bg-gradient-to-r from-transparent via-edge to-transparent" />
@@ -157,7 +158,7 @@ export function Layout() {
                 <PoolMark />
               </div>
               <div>
-                <div className="label-eyebrow">{current?.eyebrow ?? "POOL CONTROL"}</div>
+                <div className="label-eyebrow">{current?.eyebrow ?? "FOR PLATFORMS"}</div>
                 <div className="display-title text-lg font-semibold text-white">{current?.label ?? "总览"}</div>
               </div>
             </div>
@@ -227,7 +228,7 @@ export function Layout() {
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-edge px-4 py-3 text-[10px] text-slate-500 lg:px-7">
           <span className="flex items-center gap-1.5">
             <Activity size={11} />
-            RDS Supabase Resource Pool Console
+            RDS Supabase For Platforms
           </span>
           <span className="mono">control-plane · {overview?.database?.dialect ?? "postgresql"}</span>
         </footer>

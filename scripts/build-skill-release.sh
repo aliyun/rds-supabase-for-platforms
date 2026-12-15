@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${1:-}"
 if [ -z "$TAG" ]; then
   echo "用法：$0 <release-tag> [output-dir] [builder-zip]" >&2
-  echo "例如：$0 v0.1.5 edge/.build/release rds-supabase-builder-v1.1.3.zip" >&2
+  echo "例如：$0 v0.1.6 edge/.build/release rds-supabase-builder-v1.1.3.zip" >&2
   exit 1
 fi
 case "$TAG" in
