@@ -59,4 +59,4 @@ echo "  $ARTIFACT"
 echo "  $ARTIFACT.sha256"
 echo
 echo "将这两个文件上传到 GitHub Release："
-echo "  https://github.com/aliyun/rds-supabase-pool/releases/new?tag=${TAG}"
+echo "  https://github.com/aliyun/rds-supabase-for-platforms/releases/new?tag=${TAG}"

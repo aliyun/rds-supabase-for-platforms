@@ -14,7 +14,7 @@ case "$TAG" in
     ;;
 esac
 
-REPO="${POOL_UI_RELEASE_REPO:-aliyun/rds-supabase-pool}"
+REPO="${POOL_UI_RELEASE_REPO:-aliyun/rds-supabase-for-platforms}"
 ARTIFACT_NAME="pool-ui-${TAG}.ts"
 URL="${POOL_UI_RELEASE_URL:-https://github.com/${REPO}/releases/download/${TAG}/${ARTIFACT_NAME}}"
 CHECKSUM_URL="${POOL_UI_RELEASE_CHECKSUM_URL:-${URL}.sha256}"
