@@ -5082,6 +5082,152 @@ async function sharedPgRows(poolId?: string, regionId?: string) {
   });
 }
 
+function roundPoolCost(value: unknown) {
+  const number = Number(value);
+  return Math.round((Number.isFinite(number) ? number : 0) * 100) / 100;
+}
+
+function computePoolCostAllocations(
+  items: any[],
+  singleInstances: any[],
+  sharedInstances: any[],
+  sitesByApp: Map<string, any[]>,
+) {
+  const singleByPg = new Map<string, any>();
+  for (const row of singleInstances) {
+    if (row.pg_instance_id) singleByPg.set(String(row.pg_instance_id), row);
+  }
+  const sharedByPg = new Map<string, any[]>();
+  for (const row of sharedInstances) {
+    if (!row.pg_instance_id) continue;
+    const key = String(row.pg_instance_id);
+    const list = sharedByPg.get(key) || [];
+    list.push(row);
+    sharedByPg.set(key, list);
+  }
+  const userMap = new Map<string, any>();
+  const userFor = (row: any) => {
+    const id = String(row.owner_user_id);
+    const existing = userMap.get(id);
+    if (existing) return existing;
+    const entry = {
+      user_id: id,
+      username: String(row.username || row.owner_user_id || ""),
+      display_name: String(row.display_name || ""),
+      single_raw: 0,
+      shared_raw: 0,
+      instance_count: 0,
+      details: [] as any[],
+      _apps: new Set<string>(),
+      _sites: new Set<string>(),
+      _instances: new Set<string>(),
+    };
+    userMap.set(id, entry);
+    return entry;
+  };
+  const appendDetail = (user: any, row: any, role: "single" | "shared", amount: number, pgLabel: string) => {
+    const instanceId = String(row.id || "");
+    if (!instanceId || user._instances.has(instanceId)) return;
+    const appId = row.bound_app_id ? String(row.bound_app_id) : "";
+    const sites = appId ? (sitesByApp.get(appId) || []) : [];
+    const siteNames = sites.map((site: any) => String(site.name || "")).filter(Boolean);
+    const isSiteGroup = row.application_kind === "site_group";
+    let kind = "resource";
+    let name = String(row.app_name || instanceId);
+    if (isSiteGroup) {
+      kind = "site";
+      name = siteNames.length ? siteNames.join("、") : String(row.application_name || row.app_name || "站点组");
+    } else if (row.application_name) {
+      kind = "application";
+      name = String(row.application_name);
+    }
+    user._instances.add(instanceId);
+    user.instance_count += 1;
+    if (appId) {
+      user._apps.add(appId);
+      for (const site of sites) if (site.id) user._sites.add(String(site.id));
+    }
+    user.details.push({
+      kind,
+      name,
+      site_names: siteNames,
+      application_id: appId,
+      resource_id: instanceId,
+      resource_name: String(row.app_name || ""),
+      instance_status: String(row.status || ""),
+      pg_instance_id: String(row.pg_instance_id || ""),
+      pg_role: role,
+      pg_label: pgLabel,
+      pretax_amount: roundPoolCost(amount),
+    });
+  };
+  let unownedSingle = 0;
+  let unownedShared = 0;
+  for (const item of items) {
+    const amount = Number(item.pretax_amount || 0);
+    if (item.role === "共享 PG") {
+      const list = sharedByPg.get(String(item.pg_instance_id)) || [];
+      if (!list.length) {
+        unownedShared += amount;
+        continue;
+      }
+      const share = amount / list.length;
+      for (const row of list) {
+        if (!row.owner_user_id) {
+          unownedShared += share;
+          continue;
+        }
+        const user = userFor(row);
+        user.shared_raw += share;
+        appendDetail(user, row, "shared", share, String(item.label || ""));
+      }
+      continue;
+    }
+    const row = singleByPg.get(String(item.pg_instance_id));
+    if (!row || !row.owner_user_id) {
+      unownedSingle += amount;
+      continue;
+    }
+    const user = userFor(row);
+    user.single_raw += amount;
+    appendDetail(user, row, "single", amount, String(item.label || ""));
+  }
+  const total = roundPoolCost(items.reduce((sum, item) => sum + Number(item.pretax_amount || 0), 0));
+  const allocations = [...userMap.values()].map((user) => {
+    const single = roundPoolCost(user.single_raw);
+    const shared = roundPoolCost(user.shared_raw);
+    const userTotal = roundPoolCost(user.single_raw + user.shared_raw);
+    return {
+      user_id: user.user_id,
+      username: user.username,
+      display_name: user.display_name || user.username,
+      single_pretax: single,
+      shared_pretax: shared,
+      total_pretax: userTotal,
+      share_ratio: total > 0 ? userTotal / total : 0,
+      instance_count: user.instance_count,
+      application_count: user._apps.size,
+      site_count: user._sites.size,
+      details: user.details.sort((a: any, b: any) =>
+        b.pretax_amount - a.pretax_amount || String(a.name).localeCompare(String(b.name), "zh-CN")
+      ),
+    };
+  }).sort((a, b) => b.total_pretax - a.total_pretax || a.username.localeCompare(b.username));
+  const allocated = roundPoolCost(allocations.reduce((sum, item) => sum + item.total_pretax, 0));
+  const unownedSingleRounded = roundPoolCost(unownedSingle);
+  const unownedSharedRounded = roundPoolCost(unownedShared);
+  const platformTotal = roundPoolCost(total - allocated);
+  return {
+    allocations,
+    unallocated: {
+      total_pretax: platformTotal,
+      single_pretax: unownedSingleRounded,
+      shared_pretax: unownedSharedRounded,
+      rounding_pretax: roundPoolCost(platformTotal - unownedSingleRounded - unownedSharedRounded),
+    },
+  };
+}
+
 function normalizeCapacityPayload(value: any, fallbackName = "") {
   const data = parseObject(value);
   const number = (input: unknown) => {
@@ -7758,19 +7904,63 @@ async function handler(req: Request): Promise<Response> {
       if (!(await requireAdmin(req))) return error("需要管理员权限", 403);
       const month = url.searchParams.get("month") || await currentBillingMonth();
       const regionId = url.searchParams.get("region_id") || "";
-      const single = regionId
-        ? await sql`select pg_instance_id, app_name, pool_id from pool_instances where is_deleted = false and region_id = ${regionId} and mode = 'single'`
-        : await sql`select pg_instance_id, app_name, pool_id from pool_instances where is_deleted = false and mode = 'single'`;
+      const activeInstances = regionId
+        ? await sql`
+            select i.id, i.mode, i.app_name, i.pg_instance_id, i.pool_id, i.region_id, i.owner_user_id,
+                   i.bound_app_id, i.status, u.username, u.display_name,
+                   a.name as application_name, a.kind as application_kind
+            from pool_instances i
+            left join platform_users u on u.id = i.owner_user_id
+            left join applications a on a.id = i.bound_app_id
+            where i.is_deleted = false and i.region_id = ${regionId}
+          `
+        : await sql`
+            select i.id, i.mode, i.app_name, i.pg_instance_id, i.pool_id, i.region_id, i.owner_user_id,
+                   i.bound_app_id, i.status, u.username, u.display_name,
+                   a.name as application_name, a.kind as application_kind
+            from pool_instances i
+            left join platform_users u on u.id = i.owner_user_id
+            left join applications a on a.id = i.bound_app_id
+            where i.is_deleted = false
+          `;
+      const single = activeInstances.filter((row: any) => row.mode === "single");
+      const sharedInstances = activeInstances.filter((row: any) => row.mode === "shared");
+      const boundAppIds = new Set<string>();
+      for (const row of activeInstances) {
+        if (row.owner_user_id && row.bound_app_id) boundAppIds.add(String(row.bound_app_id));
+      }
+      const sitesByApp = new Map<string, any[]>();
+      if (boundAppIds.size) {
+        const siteRows = await sql`select id, name, application_id from sites where deleted_at is null`;
+        for (const row of siteRows) {
+          const appId = String(row.application_id || "");
+          if (!boundAppIds.has(appId)) continue;
+          const list = sitesByApp.get(appId) || [];
+          list.push({ id: row.id, name: row.name });
+          sitesByApp.set(appId, list);
+        }
+      }
       const shared = await sharedPgRows(undefined, regionId || undefined);
       const entries = new Map<string, any>();
       for (const row of single) {
-        if (row.pg_instance_id) entries.set(row.pg_instance_id, { pg_instance_id: row.pg_instance_id, role: "单租 PG", label: `单租池 / ${row.app_name}`, region_id: regionId, pool_id: row.pool_id, deleted: false });
+        if (row.pg_instance_id) entries.set(row.pg_instance_id, { pg_instance_id: row.pg_instance_id, role: "单租 PG", label: `单租池 / ${row.app_name}`, region_id: row.region_id || regionId, pool_id: row.pool_id, deleted: false });
       }
       for (const row of shared) {
         entries.set(row.pg_instance_id, { pg_instance_id: row.pg_instance_id, role: "共享 PG", label: `共享池 / ${row.name || row.pg_instance_id}`, region_id: row.region_id, pool_id: row.pool_id, deleted: false });
       }
       if (CLOUD_MODE !== "real") {
-        return json({ available: true, month, region_id: regionId, currency: "CNY", total_pretax: 0, total_payment: 0, payg_total: 0, subscription_total: 0, pg_count: entries.size, items: [...entries.values()].map((item) => ({ ...item, pretax_amount: 0, payment_amount: 0, payg_amount: 0, subscription_amount: 0, storage_amount: 0, compute_amount: 0, other_amount: 0, billing_type: "none", found: false, currency: "CNY", spec: "", region: "" })), errors: [], fetched_at: new Date().toISOString() });
+        const items = [...entries.values()].map((item) => ({
+          ...item,
+          pretax_amount: 0, payment_amount: 0, payg_amount: 0, subscription_amount: 0, storage_amount: 0,
+          compute_amount: 0, other_amount: 0, billing_type: "none", found: false, currency: "CNY", spec: "", region: "",
+        }));
+        const allocations = computePoolCostAllocations(items, single, sharedInstances, sitesByApp);
+        return json({
+          available: true, month, region_id: regionId, currency: "CNY", total_pretax: 0, total_payment: 0,
+          payg_total: 0, subscription_total: 0, pg_count: entries.size, items,
+          allocations: allocations.allocations, unallocated: allocations.unallocated,
+          errors: [], fetched_at: new Date().toISOString(),
+        });
       }
       try {
         const adapter = new RealAdapter(regionId || (await regionsPayload())[0]?.region_id || defaultRegionId());
@@ -7816,16 +8006,23 @@ async function handler(req: Request): Promise<Response> {
             found: !!b,
           };
         });
+        const allocations = computePoolCostAllocations(items, single, sharedInstances, sitesByApp);
         return json({
           available: true, month, region_id: regionId, currency: "CNY",
           total_pretax: items.reduce((sum, item) => sum + item.pretax_amount, 0),
           total_payment: items.reduce((sum, item) => sum + item.payment_amount, 0),
           payg_total: items.reduce((sum, item) => sum + item.payg_amount, 0),
           subscription_total: items.reduce((sum, item) => sum + item.subscription_amount, 0),
-          pg_count: items.length, items, errors: [], fetched_at: new Date().toISOString(),
+          pg_count: items.length, items,
+          allocations: allocations.allocations, unallocated: allocations.unallocated,
+          errors: [], fetched_at: new Date().toISOString(),
         });
       } catch (err) {
-        return json({ available: false, reason: "UNAVAILABLE", message: "PG 账单数据暂不可用", month, region_id: regionId, errors: [String(err)] });
+        return json({
+          available: false, reason: "UNAVAILABLE", message: "PG 账单数据暂不可用", month, region_id: regionId,
+          allocations: [], unallocated: { total_pretax: 0, single_pretax: 0, shared_pretax: 0, rounding_pretax: 0 },
+          errors: [String(err)],
+        });
       }
     }
 

@@ -205,6 +205,41 @@ export interface PoolCostItem {
   found: boolean;
 }
 
+export interface PoolCostAllocationDetail {
+  kind: "application" | "site" | "resource";
+  name: string;
+  site_names: string[];
+  application_id: string;
+  resource_id: string;
+  resource_name: string;
+  instance_status: string;
+  pg_instance_id: string;
+  pg_role: "single" | "shared";
+  pg_label: string;
+  pretax_amount: number;
+}
+
+export interface PoolCostAllocation {
+  user_id: string;
+  username: string;
+  display_name: string;
+  single_pretax: number;
+  shared_pretax: number;
+  total_pretax: number;
+  share_ratio: number;
+  instance_count: number;
+  application_count: number;
+  site_count: number;
+  details: PoolCostAllocationDetail[];
+}
+
+export interface PoolCostUnallocated {
+  total_pretax: number;
+  single_pretax: number;
+  shared_pretax: number;
+  rounding_pretax: number;
+}
+
 export interface PoolCostOverview {
   available: boolean;
   reason?: string;
@@ -219,6 +254,8 @@ export interface PoolCostOverview {
   subscription_total?: number;
   pg_count?: number;
   items?: PoolCostItem[];
+  allocations?: PoolCostAllocation[];
+  unallocated?: PoolCostUnallocated;
   errors?: string[];
   fetched_at?: string;
   notes?: string;

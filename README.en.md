@@ -19,7 +19,7 @@ RDS Supabase For Platforms is an experimental control plane for pre-warming Supa
 - Shared PostgreSQL discovery, creation, capacity ratio management and optional cloud deletion.
 - Admin console and user portal with separate permission boundaries.
 - PAT authentication and `poolctl` CLI for user automation.
-- Task orchestration, retries, self-healing, API audit and pool cost views.
+- Task orchestration, retries, self-healing, API audit, pool cost views with per-user allocation estimates, and SSE real-time status.
 - Real and mock cloud adapters.
 - Agent Runtime is enabled by default for newly prewarmed pooled instances and on return when needed.
 - PostgreSQL tags can be set at creation and fully synchronized for existing single and shared PGs.

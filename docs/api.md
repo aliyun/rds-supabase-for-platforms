@@ -126,8 +126,10 @@ All routes below require an admin session unless noted.
 | GET    | `/capacity?region_id=`                 | Shared PG capacity overview        |
 | GET    | `/capacity?pg_id=`                     | Refresh one shared PG's capacity   |
 | PUT    | `/capacity`                            | Set `active_ratio` for a shared PG |
-| GET    | `/billing/pool-cost?month=&region_id=` | Pool PG cost summary               |
+| GET    | `/billing/pool-cost?month=&region_id=` | Pool PG cost summary with per-user allocation estimates |
 | GET    | `/logs?limit=&region_id=`              | Cloud API call logs                |
+
+`GET /billing/pool-cost` returns `allocations` grouped by user with expandable application/site `details`, plus `unallocated` for platform-borne cold/unowned/rounding amounts. Allocation is an estimate based on current/current-month resource ownership: single-tenant PG cost belongs to the bound owner; shared PG cost is split equally across all non-deleted instances on that PG, with unowned instances' share counted in `unallocated`.
 
 ### Platform users
 
