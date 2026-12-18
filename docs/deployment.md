@@ -174,7 +174,7 @@ export AUTO_WHITELIST=false
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.6"
+export POOL_UI_RELEASE_TAG="v0.1.7"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<8~32 位，至少含大写/小写/数字/特殊字符中的三类>"
@@ -194,7 +194,7 @@ export DINGTALK_SECRET="SEC..."   # 仅钉钉机器人使用“加签”时需�
 
 ### UI 部署模式
 
-客户部署默认使用 Release 产物，无需安装 Node/npm；前提是对应 GitHub Release 已上传 `pool-ui-v0.1.6.ts` 和 `.sha256`。脚本会下载并校验 SHA256，校验失败会中止。
+客户部署默认使用 Release 产物，无需安装 Node/npm；前提是对应 GitHub Release 已上传 `pool-ui-v0.1.7.ts` 和 `.sha256`。脚本会下载并校验 SHA256，校验失败会中止。
 
 源码开发或发版时使用 `DEPLOY_UI=source`（脚本默认值，需要 Node 20.19+）：
 
@@ -212,19 +212,19 @@ DEPLOY_UI=0 ./edge/bootstrap.sh
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-ui-release.sh v0.1.6
+  ./scripts/build-ui-release.sh v0.1.7
 ```
 
-生成 `edge/.build/release/pool-ui-v0.1.6.ts` 和 `.sha256`，上传到对应 GitHub Release 即可。可用 `POOL_UI_RELEASE_REPO`、`POOL_UI_RELEASE_URL` 覆盖默认下载地址。提供 builder 时会把完整 Skill 包放到 `frontend/public/skills/`，随 `pool-ui` 同源提供；不提供时 UI 仍可正常构建，只是门户不显示下载入口。
+生成 `edge/.build/release/pool-ui-v0.1.7.ts` 和 `.sha256`，上传到对应 GitHub Release 即可。可用 `POOL_UI_RELEASE_REPO`、`POOL_UI_RELEASE_URL` 覆盖默认下载地址。提供 builder 时会把完整 Skill 包放到 `frontend/public/skills/`，随 `pool-ui` 同源提供；不提供时 UI 仍可正常构建，只是门户不显示下载入口。
 
 Agent 部署 Skill 单独打包：
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.6
+  ./scripts/build-skill-release.sh v0.1.7
 ```
 
-生成 `edge/.build/release/pool-supabase-deploy-v0.1.6.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy` 与 `rds-supabase-builder`，不含密钥或实例地址。源码部署使用 `DEPLOY_UI=source` 时，如需门户显示“下载完整包”，同样要设置 `RDS_SUPABASE_BUILDER_ZIP`；未设置时该入口自动隐藏。
+生成 `edge/.build/release/pool-supabase-deploy-v0.1.7.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy`（含内置 `poolctl` 与包装脚本）与 `rds-supabase-builder`，不含密钥或实例地址。源码部署使用 `DEPLOY_UI=source` 时，如需门户显示“下载完整包”，同样要设置 `RDS_SUPABASE_BUILDER_ZIP`；未设置时该入口自动隐藏。
 
 脚本会调用 RdsAi/RDS API 自动解析：
 
@@ -330,29 +330,24 @@ https://<domain>/functions/v1/pool-api
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.6" \
+POOL_UI_RELEASE_TAG="v0.1.7" \
 ./edge/upgrade.sh
 ```
 
 `upgrade.sh` 会自动读取部署坐标，更新 `pool-api`、`pool-ui`、`pool-notifier`，重挂 worker/watchdog，并执行健康检查。`deploy.sh` 只作为内部部署实现，客户不需要直接调用。
 
-如果只想沿用 `.bootstrap.env` 中保存的 UI 配置，也可以直接执行 `./edge/upgrade.sh`。也可以直接把 `.bootstrap.env` 中的 `POOL_UI_RELEASE_TAG` 改成 `v0.1.6`。
+如果只想沿用 `.bootstrap.env` 中保存的 UI 配置，也可以直接执行 `./edge/upgrade.sh`。也可以直接把 `.bootstrap.env` 中的 `POOL_UI_RELEASE_TAG` 改成 `v0.1.7`。UI 配置优先级为：调用方显式传入的 `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > `.bootstrap.env` 中保存的值 > `DEPLOY_UI` 默认 `release`。
 
-v0.1.6 升级说明：
+v0.1.7 升级说明：
 
+- 站点模式固定使用单租独享池，保存非 `single` 的 `pool_mode` 会被拒绝；此前已分配到共享池的站点资源不会自动迁移，新站点需要目标地域存在已启用的单租独享池。
+- 门户站点/应用页提供 Agent 创建部署入口；`pool-supabase-deploy` 包内置 `poolctl`，可通过 `poolctl site-bootstrap` / `app-bootstrap` 创建或复用资源、等待就绪、获取部署上下文并写出 `0600` 的 `.deploy.env`。升级后请重新从门户下载最新 Skill 包或发布新的同源包。
+- `upgrade.sh` 的 UI 配置优先级为：显式 `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > `.bootstrap.env` 保存值 > 默认值（`release` / `v0.1.7`）。已有 `.bootstrap.env` 保存旧 tag 时，升级需显式传 `POOL_UI_RELEASE_TAG="v0.1.7"` 或更新文件中的值。
 - 首次请求会自动迁移：新增 `sites`、`site_function_snapshots`，并为 `platform_users` 增加 `portal_mode`、为 `applications` 增加 `kind`。存量有应用资源的用户回填 `portal_mode=apps`，无应用资源的用户回填 `sites`；存量应用 `kind=app`，不做应用/站点迁移。
 - 新用户默认 `sites` + `per_space`；管理员创建或编辑用户时可调整 `portal_mode`。站点模式同时兼容 `per_app`（配额 0 表示不限，额度用完时提示联系管理员）。
-- 升级后管理员需在「设置与预检 → 站点模式默认配置」选择默认地域、池模式和每组站点上限；站点默认公网访问。
-- 站点创建/删除由控制面 worker 访问客户实例的公网 SQL、Function 管理与 Storage API；默认池必须允许公网访问（`network_policy.allow_public_access=true`），且控制面需能访问实例公网 HTTPS 域名。
-- 单租实例的 Schema 暴露由控制面直接更新 `authenticator` 的 `pgrst.db_schemas`。共享池实例使用前缀角色 `ra_supabase_<id>_authenticator`，需由平台侧超级用户预先授予最小权限（不要给租户 admin 授予 `CREATEROLE`）：
-
-  ```sql
-  GRANT SET ON PARAMETER "pgrst.db_schemas" TO ra_supabase_<id>_authenticator;
-  GRANT ra_supabase_<id>_authenticator TO ra_supabase_<id>_admin
-    WITH ADMIN TRUE, SET TRUE, INHERIT FALSE;
-  ```
-
-  授权后控制面在直接 `ALTER ROLE` 被拒时会自动通过 `SET LOCAL ROLE` 事务更新配置；未授权时站点创建/删除会报 `permission denied to alter role`。
+- 升级后管理员需在「设置与预检 → 站点模式默认配置」选择默认地域和每组站点上限；站点模式固定使用单租独享池，站点默认公网访问。应用模式继续按地域的池开放配置使用多租共享池或单租独享池。
+- 站点创建/删除由控制面 worker 访问客户实例的公网 SQL、Function 管理与 Storage API；默认单租独享池必须允许公网访问（`network_policy.allow_public_access=true`），且控制面需能访问实例公网 HTTPS 域名。
+- 站点模式只使用单租独享池，控制面直接更新 `authenticator` 的 `pgrst.db_schemas`；共享池实例不会用于站点创建或复用。
 
 ### 9.2 没有 .bootstrap.env
 
@@ -360,7 +355,7 @@ v0.1.6 升级说明：
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.6" \
+POOL_UI_RELEASE_TAG="v0.1.7" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -375,7 +370,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.6" \
+POOL_UI_RELEASE_TAG="v0.1.7" \
 SUPABASE_URL="https://<domain>" \
 SUPABASE_SERVICE_KEY="<service-key>" \
 WORKER_TOKEN="<原 worker token>" \
@@ -390,7 +385,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.6" \
+POOL_UI_RELEASE_TAG="v0.1.7" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -412,7 +407,7 @@ RESET_WORKER_TOKEN=1 \
 
 说明：
 
-- 升级默认使用 release UI；可用 `DEPLOY_UI=source ./edge/upgrade.sh` 改从源码构建。
+- UI 部署优先级：调用方 `DEPLOY_UI` > `.bootstrap.env` 中的 `DEPLOY_UI` > 默认 `release`；可用 `DEPLOY_UI=source ./edge/upgrade.sh` 临时改从源码构建。
 - 调度使用 Edge 内部 `SUPABASE_URL`（VPC 地址），不会因为重新部署而变化。
 - Secrets 接口不会回显明文；`WORKER_TOKEN` 以本地 `.bootstrap.env` 为准，丢失时使用 `RESET_WORKER_TOKEN=1`。
 

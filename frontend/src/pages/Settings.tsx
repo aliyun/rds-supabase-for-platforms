@@ -82,7 +82,7 @@ export function SettingsPage() {
   const [idleScanning, setIdleScanning] = useState(false);
   const [siteDefaults, setSiteDefaults] = useState<SiteDefaults>({
     region_id: "",
-    pool_mode: "shared",
+    pool_mode: "single",
     max_sites_per_application: 5,
   });
   const [siteDefaultsSaving, setSiteDefaultsSaving] = useState(false);
@@ -571,7 +571,7 @@ export function SettingsPage() {
           <SectionTitle
             icon={<Globe2 size={15} />}
             title="站点模式默认配置"
-            subtitle="站点模式自动创建资源时使用；站点默认开放公网访问"
+            subtitle="站点模式自动创建资源时使用；固定单租独享池并默认开放公网访问"
           />
           <Button
             size="sm"
@@ -597,15 +597,9 @@ export function SettingsPage() {
               ))}
             </Select>
           </Field>
-          <Field label="默认池模式" hint="默认资源池必须允许公网访问">
-            <Select
-              value={siteDefaults.pool_mode}
-              onChange={(event) =>
-                setSiteDefaults({ ...siteDefaults, pool_mode: event.target.value as "single" | "shared" })
-              }
-            >
-              <option value="shared">多租共享池 · shared</option>
-              <option value="single">单租户池 · single</option>
+          <Field label="资源池模式" hint="站点模式固定使用单租独享池；资源池必须允许公网访问">
+            <Select value="single" disabled>
+              <option value="single">单租独享池 · single</option>
             </Select>
           </Field>
           <Field label="每组最多站点数" hint="受实例 Edge Function 上限约束，默认 5">
@@ -624,7 +618,7 @@ export function SettingsPage() {
           </Field>
         </div>
         <div className="mt-3 rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
-          站点模式创建站点时优先复用已有的隐藏资源组；容量不足时按此默认地域和池模式自动准备资源。用户侧不展示地域、池、应用或实例概念。
+          站点模式只使用单租独享池；创建站点时优先复用已有单租隐藏资源组，容量不足时按默认地域自动准备资源。应用模式仍按地域的池开放配置使用共享池或单租池。用户侧不展示地域、池、应用或实例概念。
         </div>
       </Card>
 

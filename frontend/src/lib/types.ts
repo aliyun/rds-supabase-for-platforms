@@ -5,7 +5,7 @@ export type PortalMode = "sites" | "apps";
 
 export interface SiteDefaults {
   region_id: string;
-  pool_mode: PoolMode;
+  pool_mode: "single";
   max_sites_per_application: number;
 }
 

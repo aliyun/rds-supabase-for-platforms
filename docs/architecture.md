@@ -187,7 +187,7 @@ Supabase 实例网络白名单由任务状态机维护：
 - 使用者只能申请/归还，不能删除实例
 - 所有真实云写操作由管理员或任务 worker 执行
 - `deploy-context` 只接受 PAT，不接受浏览器 Cookie；返回的 service key 只用于 Agent 本地部署，调用会写审计
-- `skills/pool-supabase-deploy` 只负责取上下文和编排，SQL/Function 能力复用 `rds-supabase-builder`
+- `skills/pool-supabase-deploy` 通过内置 `poolctl` 完成模式校验、创建/复用资源、等待就绪、获取部署上下文并写出 `0600` 的 `.deploy.env`，再编排 `rds-supabase-builder` 完成 SQL/Function 部署
 
 ## 7.1 应用元数据与分配模式
 
@@ -202,8 +202,8 @@ Supabase 实例网络白名单由任务状态机维护：
 - 两种长期并行用户模式：`sites` / `apps`，不做模式间资源迁移；新用户默认 `sites` + `per_space`，管理员创建用户时可改。
 - 站点：1 个站点 = 1 个 `function_slug` + 1 个不可变 `schema_name`（`site_<id>`）+ 1 个独立 Bucket（`site-<id>`）；名称不可改、描述可改。
 - 内部资源组：站点自动挂到 `kind=site_group` 的隐藏 `applications`，每个组默认最多 5 个站点；满 5 个站点后自动创建下一个隐藏组，受空间/账号配额约束。
-- 默认资源：管理员在设置中配置 `site_defaults.region_id`、`site_defaults.pool_mode`、`max_sites_per_application`；站点自动按公网模式分配资源，用户侧不暴露地域、池、实例、应用。
-- Schema 隔离：控制面创建 Schema、授权 schema usage、设置 `service_role` 默认表权限，并更新 PostgREST 角色（单租为 `authenticator`，共享实例为 `<database>_authenticator`）的 `pgrst.db_schemas` 后触发 PostgREST reload；共享实例直接 `ALTER ROLE` 被拒时自动走 `SET LOCAL ROLE` 事务。删除时从列表移除并 `drop schema cascade`。共享池实例需要平台侧预先授予最小参数与角色切换权限，见 [deployment.md](deployment.md)。
+- 默认资源：管理员在设置中配置 `site_defaults.region_id`、`max_sites_per_application`；站点模式固定使用单租独享池，站点自动按公网模式分配资源，用户侧不暴露地域、池、实例、应用。应用模式继续按地域配置使用多租共享池，也可由管理员开放单租独享池。
+- Schema 隔离：站点只使用单租独享池，控制面创建 Schema、授权 schema usage、设置 `service_role` 默认表权限，并直接更新 `authenticator` 的 `pgrst.db_schemas` 后触发 PostgREST reload；删除时从列表移除并 `drop schema cascade`。共享池实例不会用于站点的创建或复用。
 - 存储隔离：控制面创建私有站点 Bucket；删除站点时清空并删除 Bucket；函数部署遗留的内部代码对象一并清理。
 - 生命周期：`provisioning → pending_deploy → active ↔ disabled`。停用先保存函数源码快照（`site_function_snapshots`）与 `verify_jwt` 配置再删函数；启用用最新快照按原 slug 重新部署并回写配置。
 - 删除站点硬删除函数、Schema、Bucket 和快照；删除所属隐藏组的最后一个站点时自动归档应用并排队 `release`（`unreserve=true`），解除实例 owner/space/应用绑定后归还冷池，释放配额。

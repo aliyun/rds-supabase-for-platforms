@@ -1182,6 +1182,9 @@ poolctl login --url ${apiRoot} --token pctl_xxx`}
               label="常用命令"
               onCopy={(value) => copy("CLI 命令", value)}
               code={`poolctl regions
+poolctl whoami --json
+poolctl app-bootstrap --app my-app --region cn-chengdu --mode shared --allow-cidr 203.0.113.10/32 --env-file .deploy.env
+poolctl site-bootstrap --name 员工问卷 --env-file .deploy.env
 poolctl apps
 poolctl apply --region cn-chengdu --mode shared --app my-app --allow-cidr 203.0.113.10/32 --wait
 poolctl get my-app
@@ -1194,11 +1197,13 @@ poolctl apps --json`}
             <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-3 text-[10px] leading-5 text-slate-500">
               <div>
                 Token 默认保存在 <span className="mono">~/.config/poolctl/config.json</span>（0600），也可以用{" "}
-                <span className="mono">POOLCTL_URL</span> 和 <span className="mono">POOLCTL_TOKEN</span> 环境变量覆盖。
+                <span className="mono">POOLCTL_URL</span> / <span className="mono">POOLCTL_TOKEN</span> 或{" "}
+                <span className="mono">POOL_DEPLOY_URL</span> / <span className="mono">POOL_DEPLOY_TOKEN</span> 环境变量覆盖。
               </div>
               <div className="mt-1">
                 <span className="mono text-slate-400">connect</span> 默认不输出 Service Key；需要时显式加{" "}
-                <span className="mono">--show-secrets</span>。
+                <span className="mono">--show-secrets</span>。<span className="mono text-slate-400">*-bootstrap</span>{" "}
+                会写入 0600 的 <span className="mono">.deploy.env</span>，部署后请删除。
               </div>
               <div className="mt-1">Token 撤销或账号停用后，CLI 会立即收到 401。</div>
             </div>
@@ -1476,14 +1481,14 @@ export function TokenModal({
           {mode === "sites" ? (
             <>
               CLI 示例：<span className="mono text-slate-400">poolctl sites</span> ·{" "}
-              <span className="mono text-slate-400">poolctl site-create --name 员工问卷</span> ·{" "}
-              <span className="mono text-slate-400">poolctl site-context 员工问卷 --env</span>
+              <span className="mono text-slate-400">poolctl site-bootstrap --name 员工问卷 --env-file .deploy.env</span> ·{" "}
+              <span className="mono text-slate-400">poolctl site-report-deployed</span>
             </>
           ) : (
             <>
               CLI 示例：<span className="mono text-slate-400">poolctl regions</span> ·{" "}
               <span className="mono text-slate-400">
-                poolctl apply --region cn-chengdu --mode shared --app my-app --wait
+                poolctl app-bootstrap --app my-app --env-file .deploy.env
               </span>{" "}
               · <span className="mono text-slate-400">poolctl connect my-app --env</span>
             </>
@@ -1669,6 +1674,10 @@ type SkillPackageManifest = {
   built_at: string;
 };
 
+function shellArg(value: string) {
+  return value.replace(/(["\\$`])/g, "\\$1");
+}
+
 function DeployModal({
   instance,
   onClose,
@@ -1709,24 +1718,26 @@ function DeployModal({
   const prompt = [
     "请使用 pool-supabase-deploy 技能，为我的 RDS Supabase 应用部署数据库表和 Edge Function。",
     "",
-    "部署上下文接口：",
-    `GET ${contextUrl}`,
-    "Authorization: Bearer <我的 API Token>",
+    "部署入口：",
+    `export POOL_DEPLOY_URL="${apiRoot}"`,
+    'export POOL_DEPLOY_TOKEN="<我的 API Token>"',
+    `"<skill目录>/scripts/poolctl.sh" app-bootstrap --app "${shellArg(instance.app_name)}" --env-file .deploy.env`,
     "",
     ...(packageUrl
       ? [
           `如尚未安装该 Skill，请先下载完整包：${packageUrl}（版本 ${skillPackage?.version}）。`,
-          "解压后按 pool-supabase-deploy/SKILL.md 执行；包内含 rds-supabase-builder。",
+          "解压后将 pool-supabase-deploy 与 rds-supabase-builder 放入 Agent 的 skills 目录；包内已包含 poolctl。",
           "",
         ]
       : []),
     "要求：",
     packageUrl
-      ? "1. 使用 pool-supabase-deploy 与包内的 rds-supabase-builder 完成部署；"
+      ? "1. 使用 pool-supabase-deploy（含包内 poolctl 与 rds-supabase-builder）完成部署；"
       : "1. 使用已安装的 pool-supabase-deploy 与 rds-supabase-builder；如未安装，请向管理员获取 Skill 包；",
-    "2. 使用 deploy-context 返回的 supabase_url / anon_key / service_key；",
-    "3. 创建业务表、开启 RLS 并跑隔离验证；",
-    "4. 部署并调用一次 Edge Function，确认可用。",
+    "2. 先执行 whoami --json 确认 portal_mode=apps，再用 app-bootstrap 复用该应用并写入 0600 的 .deploy.env；",
+    "3. 使用 RDS_SUPABASE_URL / RDS_SUPABASE_ANON_KEY / RDS_SUPABASE_SERVICE_KEY 完成建表、RLS 验证与 Edge Function 部署；",
+    "4. 若连接被白名单拦截，先说明需要放行的 Agent 出口 IP，不要自行开放公网；",
+    "5. 部署并调用一次 Edge Function，确认可用，完成后删除 .deploy.env。",
   ].join("\n");
   const copy = async (label: string, value: string) => {
     try {
@@ -1749,8 +1760,8 @@ function DeployModal({
         <div className="flex items-start gap-2 rounded-lg border border-cyan/20 bg-cyan/[0.04] px-3 py-2.5 text-[11px] leading-5 text-slate-400">
           <Rocket size={14} className="mt-0.5 shrink-0 text-cyan-300" />
           <span>
-            把部署工作交给 AI Agent：使用个人 API Token 获取部署上下文，再按 rds-supabase-builder 的脚本建表、配置
-            RLS 和部署 Edge Function。Service Key 只在 Agent 环境通过 Token 获取，浏览器不会展示。
+            把部署工作交给 AI Agent：通过 poolctl app-bootstrap 复用应用并获取部署上下文，再按 rds-supabase-builder
+            的脚本建表、配置 RLS 和部署 Edge Function。Service Key 只在 Agent 环境通过 Token 获取，浏览器不会展示。
           </span>
         </div>
         <div className="grid gap-2 text-[10px] leading-5 text-slate-500 sm:grid-cols-2">
@@ -1784,7 +1795,7 @@ function DeployModal({
                 </div>
                 <div className="mt-1 text-[10px] leading-5 text-slate-500">
                   {skillPackage.includes_builder
-                    ? "包含 pool-supabase-deploy 与 rds-supabase-builder，解压后一起放入 Agent 的 skills 目录。"
+                    ? "包含 pool-supabase-deploy（含 poolctl CLI）与 rds-supabase-builder，解压后一起放入 Agent 的 skills 目录。"
                     : "当前包未包含 rds-supabase-builder，需另行安装 builder。"}
                 </div>
                 <div className="mono mt-1 break-all text-[9px] text-slate-600" title={skillPackage.sha256}>

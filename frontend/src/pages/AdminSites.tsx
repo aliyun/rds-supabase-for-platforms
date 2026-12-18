@@ -107,7 +107,7 @@ export function AdminSitesPage() {
           <div className="label-eyebrow">PLATFORM / SITES</div>
           <h1 className="display-title mt-1 text-2xl font-semibold text-white">站点管理</h1>
           <p className="mt-1 text-xs text-slate-500">
-            全局查看站点、所属内部资源组与实例；支持停用、从快照恢复和硬删除。数据导出请通过站点 Schema 或 Studio。
+            全局查看站点、所属内部资源组与实例；站点固定使用单租独享池；支持停用、从快照恢复和硬删除。数据导出请通过站点 Schema 或 Studio。
           </p>
         </div>
         <Button

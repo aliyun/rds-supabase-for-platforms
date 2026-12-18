@@ -153,6 +153,7 @@ All routes below require an admin session unless noted.
 
 Settings (`GET/PUT /settings`) include `site_defaults`:
 `{ region_id, pool_mode, max_sites_per_application }` for site-mode auto provisioning.
+`pool_mode` is fixed to `single`; saving `shared` is rejected. Site mode only allocates from the enabled single-tenant pool in the configured region, while app mode continues to use `portal_pool_mode` (`single`, `shared` or `both`).
 
 `per_space -> per_app` is intentionally blocked without `force_per_app: true`; follow the manual runbook in [deployment.md](deployment.md).
 
@@ -213,9 +214,9 @@ Portal endpoints are available both under `/portal/*` for session cookies and
 - Applications are stored in `applications` (name, description, owner, space, activity timestamps). `bound_app_id` on the instance links to it; application names are immutable, descriptions are editable and capped at 300 characters.
 - `application_profiles` is an EAV extension table reserved for future fields; v0.1.5 does not expose arbitrary profile editing.
 - Suspected-idle scanning only considers `InUse` instances and portal activity. Candidates produce `idle_reminder_outbox` rows delivered by `pool-notifier` to DingTalk; no automatic stop or reclaim happens. Users can reset the clock with `mark-active`.
-- `deploy-context` is restricted to PATs (browser cookies are rejected) and returns `supabase_url`, `anon_key` and `service_key`. Every call is audited. Pair it with the `skills/pool-supabase-deploy` skill and `rds-supabase-builder`.
+- `deploy-context` is restricted to PATs (browser cookies are rejected) and returns `supabase_url`, `anon_key` and `service_key`. Every call is audited. `poolctl site-bootstrap` / `app-bootstrap` calls it after creating or reusing resources and waits for readiness; pair it with the `skills/pool-supabase-deploy` skill and `rds-supabase-builder`.
 - `portal_mode` is `sites` or `apps` (one mode per user, no cross-mode resource migration). New users default to `sites` + `per_space`; admins choose at creation. `apps` keeps all existing application APIs.
-- Site mode: one site = one Edge Function (`function_slug`) + one schema (`site_<id>`) + one bucket (`site-<id>`). Control plane creates/reuses a hidden `kind=site_group` application with max 5 sites; creating the 6th site allocates a new hidden group. Site network is public by default. Disable snapshots the function (`site_function_snapshots`) then deletes it; enable restores the latest snapshot and config. Delete hard-deletes function/schema/bucket, and when it is the last site in a `site_group`, archives the group and queues `release` with `unreserve=true` to clear owner/space/app binding and free quota.
+- Site mode: one site = one Edge Function (`function_slug`) + one schema (`site_<id>`) + one bucket (`site-<id>`). Site mode only uses the single-tenant pool; hidden `kind=site_group` applications pack up to 5 sites, and creating the 6th site allocates a new hidden group. Site network is public by default. Disable snapshots the function (`site_function_snapshots`) then deletes it; enable restores the latest snapshot and config. Delete hard-deletes function/schema/bucket, and when it is the last site in a `site_group`, archives the group and queues `release` with `unreserve=true` to clear owner/space/app binding and free quota. Shared-pool instances are never used for sites. App mode keeps using the shared pool or, where configured, the single-tenant pool.
 - Site quota display: `per_space` shows `used_sites / (max_instances × max_sites_per_application)` plus expansion requests; `per_app` with `instance_quota=0` is unlimited, otherwise shows used/quota×5 and asks the user to contact an admin when exhausted (no per-user expansion request).
 
 ## Supabase network allowlist

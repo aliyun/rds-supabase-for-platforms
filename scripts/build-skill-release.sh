@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${1:-}"
 if [ -z "$TAG" ]; then
   echo "用法：$0 <release-tag> [output-dir] [builder-zip]" >&2
-  echo "例如：$0 v0.1.6 edge/.build/release rds-supabase-builder-v1.1.3.zip" >&2
+  echo "例如：$0 v0.1.7 edge/.build/release rds-supabase-builder-v1.1.3.zip" >&2
   exit 1
 fi
 case "$TAG" in
@@ -31,6 +31,7 @@ rm -f "$ARTIFACT"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp -R "$ROOT/skills/pool-supabase-deploy" "$STAGE/"
+cp -R "$ROOT/cli/poolctl" "$STAGE/pool-supabase-deploy/poolctl"
 if [ -n "$BUILDER_ZIP" ]; then
   if [ ! -f "$BUILDER_ZIP" ]; then
     echo "builder 包不存在：$BUILDER_ZIP" >&2

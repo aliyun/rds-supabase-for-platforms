@@ -96,7 +96,7 @@ if [ "$UI_MODE" = "source" ]; then
   echo "==> build ui"
   if [ -n "${RDS_SUPABASE_BUILDER_ZIP:-}" ]; then
     "$ROOT/scripts/stage-skill-assets.sh" \
-      "${POOL_SKILL_VERSION:-v0.1.6}" \
+      "${POOL_SKILL_VERSION:-v0.1.7}" \
       "$ROOT/frontend/public/skills" \
       "$RDS_SUPABASE_BUILDER_ZIP" >/dev/null
   else

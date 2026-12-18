@@ -62,6 +62,7 @@ export function SitePortalApp() {
   const [error, setError] = useState<string | null>(null);
   const [tokensOpen, setTokensOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SiteInfo | null>(null);
   const [deployTarget, setDeployTarget] = useState<SiteInfo | null>(null);
   const [expansionOpen, setExpansionOpen] = useState(false);
@@ -175,6 +176,9 @@ export function SitePortalApp() {
             </Button>
             <Button variant="secondary" icon={<Clock3 size={14} />} onClick={() => setTokensOpen(true)}>
               API Token
+            </Button>
+            <Button variant="secondary" icon={<Rocket size={14} />} onClick={() => setAgentOpen(true)}>
+              Agent 创建部署
             </Button>
             <Button variant="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
               新建站点
@@ -409,7 +413,7 @@ export function SitePortalApp() {
             <EmptyState
               icon={<Rocket size={24} />}
               title="还没有站点"
-              description="点击「新建站点」，或让 Agent 使用 pool-supabase-deploy 创建一个站点。"
+              description="点击「新建站点」，或使用「Agent 创建部署」让本地 Agent 自动创建并部署站点。"
               action={
                 <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setCreateOpen(true)}>
                   新建站点
@@ -450,6 +454,14 @@ export function SitePortalApp() {
           }}
         />
       ) : null}
+      <SiteAgentModal
+        open={agentOpen}
+        onClose={() => setAgentOpen(false)}
+        onOpenTokens={() => {
+          setAgentOpen(false);
+          setTokensOpen(true);
+        }}
+      />
       <SiteExpansionModal
         open={expansionOpen}
         quotaUsed={quota?.groups?.used ?? 0}
@@ -627,21 +639,7 @@ function SiteEditModal({
   );
 }
 
-function SiteDeployModal({
-  site,
-  onClose,
-  onOpenTokens,
-}: {
-  site: SiteInfo;
-  onClose: () => void;
-  onOpenTokens: () => void;
-}) {
-  const { push } = useToast();
-  const apiRoot = `${window.location.origin}${API_BASE}`;
-  const contextUrl = `${apiRoot}/v1/portal/sites/${site.id}/deploy-context`;
-  const uiBase = ((window as { __POOL_UI_BASE__?: string }).__POOL_UI_BASE__ || "").replace(/\/$/, "");
-  const packageBase = `${window.location.origin}${uiBase}/skills`;
-  const manifestUrl = `${packageBase}/manifest.json`;
+function useSkillPackage(packageBase: string, manifestUrl: string) {
   const [skillPackage, setSkillPackage] = useState<SkillPackageManifest | null>(null);
 
   useEffect(() => {
@@ -662,28 +660,230 @@ function SiteDeployModal({
   const packageUrl = skillPackage
     ? `${packageBase}/${skillPackage.file}?v=${encodeURIComponent(skillPackage.sha256.slice(0, 12))}`
     : "";
+  return { skillPackage, packageUrl };
+}
+
+function SkillPackageCard({
+  skillPackage,
+  packageBase,
+  packageUrl,
+}: {
+  skillPackage: SkillPackageManifest | null;
+  packageBase: string;
+  packageUrl: string;
+}) {
+  if (!skillPackage) return null;
+  return (
+    <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[10px] text-slate-400">可选：下载完整 Skill 包 {skillPackage.version}</div>
+          <div className="mt-1 text-[10px] leading-5 text-slate-500">
+            {skillPackage.includes_builder
+              ? "包含 pool-supabase-deploy（含 poolctl CLI）与 rds-supabase-builder，解压后一起放入 Agent 的 skills 目录。"
+              : "当前包未包含 rds-supabase-builder，需另行安装 builder。"}
+          </div>
+          <div className="mono mt-1 break-all text-[9px] text-slate-600" title={skillPackage.sha256}>
+            SHA256 {skillPackage.sha256.slice(0, 24)}…
+            <a
+              href={`${packageBase}/${skillPackage.file}.sha256`}
+              className="ml-2 text-slate-500 underline decoration-slate-700 underline-offset-2 hover:text-slate-300"
+            >
+              校验文件
+            </a>
+          </div>
+        </div>
+        <a
+          href={packageUrl}
+          download
+          className="inline-flex items-center gap-1.5 rounded-md border border-edge bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition-colors hover:border-cyan/30 hover:text-cyan-200"
+        >
+          <Download size={12} /> 下载完整包
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function shellArg(value: string) {
+  return value.replace(/(["\\$`])/g, "\\$1");
+}
+
+function SiteAgentModal({
+  open,
+  onClose,
+  onOpenTokens,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onOpenTokens: () => void;
+}) {
+  const { push } = useToast();
+  const apiRoot = `${window.location.origin}${API_BASE}`;
+  const uiBase = ((window as { __POOL_UI_BASE__?: string }).__POOL_UI_BASE__ || "").replace(/\/$/, "");
+  const packageBase = `${window.location.origin}${uiBase}/skills`;
+  const manifestUrl = `${packageBase}/manifest.json`;
+  const { skillPackage, packageUrl } = useSkillPackage(packageBase, manifestUrl);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const trimmedName = name.trim();
+  const trimmedDescription = description.trim();
+
+  useEffect(() => {
+    if (!open) {
+      setName("");
+      setDescription("");
+    }
+  }, [open]);
+
+  const bootstrap = [
+    '"<skill目录>/scripts/poolctl.sh"',
+    "site-bootstrap",
+    `--name "${shellArg(trimmedName || "站点名称")}"`,
+    ...(trimmedDescription ? [`--description "${shellArg(trimmedDescription)}"`] : []),
+    "--env-file .deploy.env",
+  ].join(" ");
   const prompt = [
-    `请使用 pool-supabase-deploy 技能，把我的站点「${site.name}」部署到 RDS Supabase Edge Functions。`,
+    `请使用 pool-supabase-deploy 技能，为我创建并部署 RDS Supabase 站点「${trimmedName || "站点名称"}」。`,
+    ...(trimmedDescription ? ["", `站点描述：${trimmedDescription}`] : []),
     "",
-    "站点部署上下文接口：",
-    `GET ${contextUrl}`,
-    "Authorization: Bearer <我的 API Token>",
+    "部署入口：",
+    `export POOL_DEPLOY_URL="${apiRoot}"`,
+    'export POOL_DEPLOY_TOKEN="<我的 API Token>"',
+    bootstrap,
     "",
     ...(packageUrl
       ? [
           `如尚未安装该 Skill，请先下载完整包：${packageUrl}（版本 ${skillPackage?.version}）。`,
-          "解压后按 pool-supabase-deploy/SKILL.md 执行；包内含 rds-supabase-builder。",
+          "解压后将 pool-supabase-deploy 与 rds-supabase-builder 放入 Agent 的 skills 目录；包内已包含 poolctl。",
           "",
         ]
       : []),
     "要求：",
     packageUrl
-      ? "1. 使用 pool-supabase-deploy 与包内的 rds-supabase-builder 完成部署；"
+      ? "1. 使用 pool-supabase-deploy（含包内 poolctl 与 rds-supabase-builder）完成创建和部署；"
       : "1. 使用已安装的 pool-supabase-deploy 与 rds-supabase-builder；如未安装，请向管理员获取 Skill 包；",
-    "2. 使用部署上下文返回的 supabase_url / anon_key / service_key；",
-    "3. 只在该站点返回的 schema_name 下建表，不要使用 public；配置 RLS 并验证；",
-    "4. 使用返回的 storage_bucket / storage_prefix 作为站点存储命名空间；",
-    "5. 使用返回的 function_slug 部署 Edge Function 并调用确认，完成后上报站点部署完成。",
+    "2. 先执行 whoami --json 确认 portal_mode=sites，再用上面的 site-bootstrap 创建站点并写入 0600 的 .deploy.env；",
+    "3. 如果提示站点已存在，先询问我是复用已有站点（追加 --overwrite）还是更换新站点名，不要直接覆盖；",
+    "4. 只在该站点 RDS_SUPABASE_SCHEMA 下建表，不使用 public；配置 RLS 并验证；",
+    "5. 使用 RDS_SUPABASE_STORAGE_BUCKET / RDS_SUPABASE_STORAGE_PREFIX 作为站点存储命名空间；",
+    "6. 使用 RDS_SITE_FUNCTION_SLUG 部署 Edge Function 并调用确认，完成后执行 site-report-deployed 并删除 .deploy.env。",
+  ].join("\n");
+  const copy = async (label: string, value: string) => {
+    if (!trimmedName) {
+      push("error", "请先填写站点名称");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(value);
+      push("success", `${label} 已复制`);
+    } catch {
+      push("error", "复制失败，请手动选择文本");
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Agent 创建并部署站点"
+      subtitle="本地 Agent 会调用 poolctl 创建站点、等待资源并完成部署"
+      width="max-w-2xl"
+    >
+      <div className="space-y-4">
+        <div className="flex items-start gap-2 rounded-lg border border-cyan/20 bg-cyan/[0.04] px-3 py-2.5 text-[11px] leading-5 text-slate-400">
+          <Rocket size={14} className="mt-0.5 shrink-0 text-cyan-300" />
+          <span>
+            填写站点名称生成指令，交给本地 Agent 执行：Agent 通过 API Token 创建站点、等待资源就绪、获取上下文并部署
+            Edge Function。Service Key 只在 Agent 环境获取，浏览器不会展示。
+          </span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="站点名称" hint="创建后不可修改">
+            <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：员工问卷" autoComplete="off" />
+          </Field>
+          <Field label="站点描述" hint="可选，最多 300 字">
+            <Input
+              value={description}
+              onChange={(event) => setDescription(event.target.value.slice(0, 300))}
+              placeholder="说明这个站点负责什么"
+              autoComplete="off"
+            />
+          </Field>
+        </div>
+        <div className="overflow-hidden rounded-lg border border-edge bg-ink-950">
+          <div className="flex items-center justify-between border-b border-edge px-3 py-2">
+            <span className="text-[10px] text-slate-500">复制给 Agent 的创建部署指令</span>
+            <button
+              onClick={() => void copy("部署指令", prompt)}
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-500 transition-colors hover:bg-white/[0.05] hover:text-slate-300"
+            >
+              <Copy size={11} /> 复制
+            </button>
+          </div>
+          <pre className="mono max-h-64 overflow-auto px-3 py-3 text-[10px] leading-5 text-slate-300">{prompt}</pre>
+        </div>
+        <SkillPackageCard skillPackage={skillPackage} packageBase={packageBase} packageUrl={packageUrl} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[10px] text-slate-500">
+            CLI 入口：<span className="mono text-slate-400">site-bootstrap</span>
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              icon={<Copy size={13} />}
+              disabled={!trimmedName}
+              onClick={() => void copy("部署指令", prompt)}
+            >
+              复制部署指令
+            </Button>
+            <Button size="sm" variant="secondary" onClick={onOpenTokens}>管理 Token</Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function SiteDeployModal({
+  site,
+  onClose,
+  onOpenTokens,
+}: {
+  site: SiteInfo;
+  onClose: () => void;
+  onOpenTokens: () => void;
+}) {
+  const { push } = useToast();
+  const apiRoot = `${window.location.origin}${API_BASE}`;
+  const contextUrl = `${apiRoot}/v1/portal/sites/${site.id}/deploy-context`;
+  const uiBase = ((window as { __POOL_UI_BASE__?: string }).__POOL_UI_BASE__ || "").replace(/\/$/, "");
+  const packageBase = `${window.location.origin}${uiBase}/skills`;
+  const manifestUrl = `${packageBase}/manifest.json`;
+  const { skillPackage, packageUrl } = useSkillPackage(packageBase, manifestUrl);
+  const prompt = [
+    `请使用 pool-supabase-deploy 技能，把我的站点「${site.name}」部署到 RDS Supabase Edge Functions。`,
+    "",
+    "部署入口：",
+    `export POOL_DEPLOY_URL="${apiRoot}"`,
+    'export POOL_DEPLOY_TOKEN="<我的 API Token>"',
+    `"<skill目录>/scripts/poolctl.sh" site-bootstrap --name "${shellArg(site.name)}" --overwrite --env-file .deploy.env`,
+    "",
+    ...(packageUrl
+      ? [
+          `如尚未安装该 Skill，请先下载完整包：${packageUrl}（版本 ${skillPackage?.version}）。`,
+          "解压后将 pool-supabase-deploy 与 rds-supabase-builder 放入 Agent 的 skills 目录；包内已包含 poolctl。",
+          "",
+        ]
+      : []),
+    "要求：",
+    packageUrl
+      ? "1. 使用 pool-supabase-deploy（含包内 poolctl 与 rds-supabase-builder）完成部署；"
+      : "1. 使用已安装的 pool-supabase-deploy 与 rds-supabase-builder；如未安装，请向管理员获取 Skill 包；",
+    "2. 先执行 whoami --json 确认 portal_mode=sites，再用 site-bootstrap 复用该站点并写入 0600 的 .deploy.env；",
+    "3. 只在该站点 RDS_SUPABASE_SCHEMA 下建表，不使用 public；配置 RLS 并验证；",
+    "4. 使用 RDS_SUPABASE_STORAGE_BUCKET / RDS_SUPABASE_STORAGE_PREFIX 作为站点存储命名空间；",
+    "5. 使用 RDS_SITE_FUNCTION_SLUG 部署 Edge Function 并调用确认，完成后执行 site-report-deployed 并删除 .deploy.env。",
   ].join("\n");
   const copy = async (label: string, value: string) => {
     try {
@@ -706,7 +906,7 @@ function SiteDeployModal({
         <div className="flex items-start gap-2 rounded-lg border border-cyan/20 bg-cyan/[0.04] px-3 py-2.5 text-[11px] leading-5 text-slate-400">
           <Rocket size={14} className="mt-0.5 shrink-0 text-cyan-300" />
           <span>
-            把部署工作交给 AI Agent：使用 API Token 获取站点部署上下文，再按 Schema、存储和 Function 隔离要求完成部署。
+            把部署工作交给 AI Agent：通过 poolctl site-bootstrap 复用站点并获取上下文，再按 Schema、存储和 Function 隔离要求完成部署。
             Service Key 只在 Agent 环境获取，浏览器不会展示。
           </span>
         </div>
@@ -738,36 +938,7 @@ function SiteDeployModal({
           </div>
           <pre className="mono overflow-x-auto px-3 py-3 text-[10px] leading-5 text-slate-300">{prompt}</pre>
         </div>
-        {skillPackage ? (
-          <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] text-slate-400">可选：下载完整 Skill 包 {skillPackage.version}</div>
-                <div className="mt-1 text-[10px] leading-5 text-slate-500">
-                  {skillPackage.includes_builder
-                    ? "包含 pool-supabase-deploy 与 rds-supabase-builder，解压后一起放入 Agent 的 skills 目录。"
-                    : "当前包未包含 rds-supabase-builder，需另行安装 builder。"}
-                </div>
-                <div className="mono mt-1 break-all text-[9px] text-slate-600" title={skillPackage.sha256}>
-                  SHA256 {skillPackage.sha256.slice(0, 24)}…
-                  <a
-                    href={`${packageBase}/${skillPackage.file}.sha256`}
-                    className="ml-2 text-slate-500 underline decoration-slate-700 underline-offset-2 hover:text-slate-300"
-                  >
-                    校验文件
-                  </a>
-                </div>
-              </div>
-              <a
-                href={packageUrl}
-                download
-                className="inline-flex items-center gap-1.5 rounded-md border border-edge bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition-colors hover:border-cyan/30 hover:text-cyan-200"
-              >
-                <Download size={12} /> 下载完整包
-              </a>
-            </div>
-          </div>
-        ) : null}
+        <SkillPackageCard skillPackage={skillPackage} packageBase={packageBase} packageUrl={packageUrl} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[10px] text-slate-500">
             部署上下文：<span className="mono text-slate-400">GET {contextUrl}</span>

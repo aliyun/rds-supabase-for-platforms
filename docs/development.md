@@ -83,7 +83,8 @@ npm run build
 
 cd ..
 uvx ruff check cli edge
-shellcheck edge/*.sh scripts/*.sh
+shellcheck edge/*.sh scripts/*.sh skills/pool-supabase-deploy/scripts/poolctl.sh
 python3 -m unittest discover -s cli/tests -v
+python3 -m unittest discover -s edge/tests -v
 python3 -m compileall -q cli edge
 ```

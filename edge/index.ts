@@ -508,7 +508,6 @@ function siteIdentifiers() {
 async function siteDefaultsConfig(db: any = sql) {
   const rows = await db`select value from platform_config where key = 'site_defaults' limit 1`;
   const raw = parseObject(rows[0]?.value);
-  const mode = raw.pool_mode === "single" ? "single" : "shared";
   const maxSites = Math.max(
     1,
     Math.min(
@@ -518,7 +517,7 @@ async function siteDefaultsConfig(db: any = sql) {
   );
   return {
     region_id: String(raw.region_id || "").trim(),
-    pool_mode: mode,
+    pool_mode: "single" as const,
     max_sites_per_application: maxSites,
   };
 }
@@ -623,6 +622,7 @@ async function createSiteForUser(user: any, body: any) {
       from applications a
       join pool_instances i on i.bound_app_id = a.id and i.is_deleted = false
       where a.owner_user_id = ${user.id} and a.kind = 'site_group' and a.deleted_at is null
+        and i.mode = 'single'
         and (${spaceId}::varchar is null or a.space_id = ${spaceId})
         and i.status = 'InUse'
       order by a.created_at asc
@@ -674,17 +674,15 @@ async function createSiteForUser(user: any, body: any) {
     `;
     const region: any = regions[0];
     if (!region) return error("站点默认地域未配置或未开放，请联系管理员", 409);
-    const allowedModes = region.portal_pool_mode === "both" ? ["single", "shared"] : [region.portal_pool_mode];
-    if (!allowedModes.includes(defaults.pool_mode)) return error("站点默认池模式未开放，请联系管理员", 409);
     const pools = await tx`
       select * from pools
-      where region_id = ${region.region_id} and mode = ${defaults.pool_mode} and enabled = true limit 1
+      where region_id = ${region.region_id} and mode = 'single' and enabled = true limit 1
     `;
     const pool: any = pools[0];
-    if (!pool) return error("站点默认资源池不存在，请联系管理员", 409);
+    if (!pool) return error("站点默认地域缺少可用的单租独享池，请联系管理员", 409);
     const poolSettings = poolConfig(pool.config);
     const policy = networkPolicy(poolSettings);
-    if (!policy.allow_public_access) return error("站点默认资源池未允许公网访问，请联系管理员调整默认池或池策略", 409);
+    if (!policy.allow_public_access) return error("站点默认单租独享池未允许公网访问，请联系管理员调整池策略", 409);
     let selection: { mode: "restricted" | "public"; cidrs: string[]; desired: string[] };
     try {
       selection = parseNetworkSelection({ mode: "public", cidrs: [] }, policy);
@@ -893,15 +891,7 @@ async function sitePostgrestRole(base: string, serviceKey: string) {
   const rows = await siteSql(
     base,
     serviceKey,
-    `select rolname from pg_roles
-     where rolname = 'authenticator'
-        or right(rolname, length('_authenticator')) = '_authenticator'
-     order by case
-       when rolname = 'authenticator' then 0
-       when rolname = current_database() || '_authenticator' then 1
-       else 2
-     end, rolname
-     limit 1`,
+    `select rolname from pg_roles where rolname = 'authenticator' limit 1`,
   );
   const role = String(rows[0]?.rolname || "");
   if (!role) throw new Error("未找到 PostgREST authenticator 角色");
@@ -930,16 +920,7 @@ async function siteSetPgrstSchemas(base: string, serviceKey: string, schemas: st
   const list = [...new Set(schemas.map((item) => item.trim()).filter(Boolean))];
   const roleId = sqlIdentifier(role);
   const literal = sqlLiteral(list.join(","));
-  try {
-    await siteSql(base, serviceKey, `alter role ${roleId} set pgrst.db_schemas = ${literal}`);
-  } catch (err) {
-    if (!/permission denied to alter role/i.test(String(err))) throw err;
-    await siteSql(
-      base,
-      serviceKey,
-      `begin;\nset local role ${roleId};\nalter role ${roleId} set pgrst.db_schemas = ${literal};\ncommit;`,
-    );
-  }
+  await siteSql(base, serviceKey, `alter role ${roleId} set pgrst.db_schemas = ${literal}`);
   await siteSql(base, serviceKey, "notify pgrst, 'reload config'");
   await siteSql(base, serviceKey, "notify pgrst, 'reload schema'");
 }
@@ -7873,10 +7854,13 @@ async function handler(req: Request): Promise<Response> {
       }
       if (body.site_defaults !== undefined) {
         const raw = parseObject(body.site_defaults);
+        if (raw.pool_mode !== undefined && raw.pool_mode !== "single") {
+          return error("站点模式仅支持单租独享池（pool_mode=single）");
+        }
         const current = await siteDefaultsConfig();
         const nextDefaults = {
           region_id: raw.region_id !== undefined ? String(raw.region_id || "").trim() : current.region_id,
-          pool_mode: raw.pool_mode !== undefined ? (raw.pool_mode === "single" ? "single" : "shared") : current.pool_mode,
+          pool_mode: "single" as const,
           max_sites_per_application: raw.max_sites_per_application !== undefined
             ? Math.max(1, Math.min(SITE_MAX_PER_APPLICATION_DEFAULT, Math.floor(Number(raw.max_sites_per_application) || SITE_MAX_PER_APPLICATION_DEFAULT)))
             : current.max_sites_per_application,
