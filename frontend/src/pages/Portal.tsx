@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
   Boxes,
+  ChevronDown,
   Clock3,
   Copy,
   Database,
   Download,
+  ExternalLink,
   Globe2,
   KeyRound,
   Layers,
@@ -13,12 +16,14 @@ import {
   Plus,
   RefreshCw,
   Rocket,
+  Search,
   Server,
   ShieldCheck,
   Snowflake,
   Sparkles,
   Terminal,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { api, API_BASE } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -70,6 +75,7 @@ export function PortalApp() {
   const [expansionOpen, setExpansionOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
+  const [appSearch, setAppSearch] = useState("");
   const { push } = useToast();
 
   const load = useCallback(async () => {
@@ -109,6 +115,11 @@ export function PortalApp() {
     }
     return counts;
   }, [instances]);
+  const filteredInstances = useMemo(() => {
+    const keyword = appSearch.trim().toLowerCase();
+    if (!keyword) return instances;
+    return instances.filter((item) => item.app_name.toLowerCase().includes(keyword));
+  }, [instances, appSearch]);
 
   const openApply = (region?: PortalRegion, mode?: "single" | "shared") => {
     const targetRegion = region || regions.find((item) => item.available > 0) || regions[0] || null;
@@ -352,6 +363,12 @@ export function PortalApp() {
                                 部署
                               </Button>
                             ) : null}
+                            {instance?.status === "InUse" ? (
+                              <AccessMenu
+                                instance={instance}
+                                onOpenAccess={(target) => setAccessTarget(target)}
+                              />
+                            ) : null}
                           </div>
                         </div>
                       </div>
@@ -448,11 +465,39 @@ export function PortalApp() {
             <div className="flex items-center gap-2">
               <Database size={15} className="text-cyan-400" />
               <span className="display-title text-sm text-slate-200">我的应用</span>
-              <span className="text-[10px] text-slate-500">{instances.length} 个实例</span>
+              <span className="text-[10px] text-slate-500">
+                {appSearch.trim()
+                  ? `${filteredInstances.length} / ${instances.length} 个实例`
+                  : `${instances.length} 个实例`}
+              </span>
             </div>
-            <span className="text-[10px] text-slate-500">归还后实例只保留给同名应用复用，删除请联系管理员</span>
+            <div className="flex flex-wrap items-center gap-3">
+              {instances.length ? (
+                <div className="relative w-56">
+                  <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+                  <Input
+                    value={appSearch}
+                    onChange={(event) => setAppSearch(event.target.value)}
+                    placeholder="按应用名搜索"
+                    aria-label="按应用名搜索"
+                    className="h-8 py-1.5 pl-8 pr-8 text-xs"
+                  />
+                  {appSearch ? (
+                    <button
+                      type="button"
+                      aria-label="清空搜索输入"
+                      onClick={() => setAppSearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
+                    >
+                      <X size={12} />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <span className="hidden text-[10px] text-slate-500 lg:inline">归还后实例只保留给同名应用复用，删除请联系管理员</span>
+            </div>
           </div>
-          {instances.length ? (
+          {filteredInstances.length ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-xs">
                 <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
@@ -466,7 +511,7 @@ export function PortalApp() {
                   </tr>
                 </thead>
                 <tbody>
-                  {instances.map((instance) => {
+                  {filteredInstances.map((instance) => {
                     const reservedApp = instance.reserved_app_name || instance.app_name;
                     const hasActiveDuplicate = instance.status === "InCold"
                       && !!instance.reserved
@@ -536,14 +581,10 @@ export function PortalApp() {
                             </Button>
                           ) : null}
                           {instance.status === "InUse" ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Server size={12} />}
-                              onClick={() => setAccessTarget(instance)}
-                            >
-                              访问信息
-                            </Button>
+                            <AccessMenu
+                              instance={instance}
+                              onOpenAccess={(target) => setAccessTarget(target)}
+                            />
                           ) : null}
                           {instance.status === "InUse" ? (
                             <Button
@@ -625,6 +666,17 @@ export function PortalApp() {
                 </tbody>
               </table>
             </div>
+          ) : instances.length ? (
+            <EmptyState
+              icon={<Search size={24} />}
+              title="未找到匹配的应用"
+              description={`没有应用名包含“${appSearch.trim()}”的实例`}
+              action={
+                <Button size="sm" variant="secondary" onClick={() => setAppSearch("")}>
+                  清除搜索
+                </Button>
+              }
+            />
           ) : (
             <EmptyState
               icon={<Boxes size={26} />}
@@ -1908,6 +1960,249 @@ function ReleaseModal({
   );
 }
 
+function buildAutoLoginUrl(studioUrl: string, username: string, password: string): string {
+  const url = new URL(studioUrl);
+  url.username = username || "supabase";
+  url.password = password;
+  return url.toString();
+}
+
+async function openAccessTarget(instanceId: string, target: "studio" | "agent-runtime"): Promise<void> {
+  const popup = window.open("about:blank", "_blank");
+  if (!popup) throw new Error("浏览器阻止了新窗口，请允许弹窗后重试");
+  try {
+    const secret = await api.revealStudio(instanceId);
+    const studioUrl = secret.studio_url;
+    const targetUrl = target === "studio" ? studioUrl : secret.agent_runtime_url;
+    if (!studioUrl || !targetUrl) throw new Error("访问地址暂不可用");
+    popup.location.href = buildAutoLoginUrl(studioUrl, secret.studio_username, secret.studio_password);
+    window.setTimeout(() => {
+      try {
+        popup.location.replace(targetUrl);
+      } catch {
+        // 用户可能已关闭窗口
+      }
+    }, 1000);
+  } catch (err) {
+    try {
+      popup.close();
+    } catch {
+      // ignore close errors
+    }
+    throw err;
+  }
+}
+
+function AccessMenu({
+  instance,
+  onOpenAccess,
+}: {
+  instance: PortalInstance;
+  onOpenAccess: (instance: PortalInstance) => void;
+}) {
+  const { push } = useToast();
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
+  const [access, setAccess] = useState<InstanceAccess | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setAccess(null);
+    void api.portalAccess(instance.id)
+      .then((data) => {
+        if (!cancelled) setAccess(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, instance.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (menuRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const close = () => setOpen(false);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = anchorRef.current?.getBoundingClientRect();
+    if (rect) {
+      const menuHeight = 236;
+      const openAbove = rect.bottom + 6 + menuHeight > window.innerHeight;
+      setPosition({
+        top: openAbove ? Math.max(8, rect.top - menuHeight - 6) : rect.bottom + 6,
+        right: Math.max(8, window.innerWidth - rect.right),
+      });
+    }
+    setOpen(true);
+  };
+
+  const networkReady = access?.network_ready === true
+    || (access?.network_ready === undefined && access?.network_state === "applied");
+  const studioReady = !!access?.studio_url && access.studio_available && networkReady;
+  const runtimeReady = !!access?.agent_runtime_url && access.agent_runtime_available;
+  const studioReason = loading
+    ? "正在检查访问状态…"
+    : error
+      ? "访问状态获取失败"
+      : !access
+        ? "暂不可用"
+        : !access.studio_url
+          ? "当前资源池未开放 Studio"
+          : !networkReady
+            ? `网络白名单生效中（${access.network_state || "pending"}）`
+            : !access.studio_available
+              ? "Studio 凭据尚未就绪"
+              : "";
+  const runtimeReason = loading
+    ? "正在检查访问状态…"
+    : error
+      ? "访问状态获取失败"
+      : !access
+        ? "暂不可用"
+        : !access.agent_runtime_url
+          ? "当前资源池未开放 Agent Runtime"
+          : !access.agent_runtime_available
+            ? "Agent Runtime 尚未就绪"
+            : "";
+
+  const openStudio = async () => {
+    if (!studioReady) return;
+    setOpen(false);
+    try {
+      await openAccessTarget(instance.id, "studio");
+    } catch (err) {
+      push("error", err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const openRuntime = async () => {
+    if (!runtimeReady) return;
+    setOpen(false);
+    try {
+      await openAccessTarget(instance.id, "agent-runtime");
+    } catch (err) {
+      push("error", err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const viewAccess = () => {
+    setOpen(false);
+    onOpenAccess(instance);
+  };
+
+  return (
+    <>
+      <span ref={anchorRef} className="inline-flex">
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Server size={12} />}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={toggle}
+        >
+          访问
+          <ChevronDown size={11} className={cx("transition-transform", open && "rotate-180")} />
+        </Button>
+      </span>
+      {open ? createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          className="fixed z-[70] w-64 rounded-xl border border-edge bg-ink-900/95 p-1.5 shadow-[0_18px_60px_rgba(0,0,0,.55)] backdrop-blur"
+          style={{ top: position.top, right: position.right }}
+        >
+          <div className="px-2.5 pb-1 pt-1 text-[10px] uppercase tracking-wider text-slate-500">应用访问</div>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!studioReady}
+            onClick={() => void openStudio()}
+            className={cx(
+              "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
+              studioReady ? "text-slate-200 hover:bg-white/[0.06]" : "cursor-not-allowed text-slate-600",
+            )}
+          >
+            <ExternalLink size={13} className="mt-0.5 shrink-0" />
+            <span className="min-w-0">
+              <span className="block text-[11px]">打开 Studio</span>
+              <span className="mt-0.5 block text-[10px] leading-4 text-slate-500">
+                {studioReady ? "新窗口自动登录 Studio" : studioReason}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!runtimeReady}
+            onClick={() => void openRuntime()}
+            className={cx(
+              "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
+              runtimeReady ? "text-slate-200 hover:bg-white/[0.06]" : "cursor-not-allowed text-slate-600",
+            )}
+          >
+            <ExternalLink size={13} className="mt-0.5 shrink-0" />
+            <span className="min-w-0">
+              <span className="block text-[11px]">打开 Agent Runtime</span>
+              <span className="mt-0.5 block text-[10px] leading-4 text-slate-500">
+                {runtimeReady ? "新窗口自动登录 Agent Runtime" : runtimeReason}
+              </span>
+            </span>
+          </button>
+          <div className="my-1 border-t border-edge" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={viewAccess}
+            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-slate-200 transition-colors hover:bg-white/[0.06]"
+          >
+            <Server size={13} className="mt-0.5 shrink-0" />
+            <span className="min-w-0">
+              <span className="block text-[11px]">访问信息</span>
+              <span className="mt-0.5 block text-[10px] leading-4 text-slate-500">地址、凭据与可用状态</span>
+            </span>
+          </button>
+        </div>,
+        document.body,
+      ) : null}
+    </>
+  );
+}
+
 function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose: () => void }) {
   const { push } = useToast();
   const [access, setAccess] = useState<InstanceAccess | null>(null);
@@ -1984,6 +2279,25 @@ function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose:
     }
   };
 
+  const studioOpenable = !!access?.studio_url && access.studio_available && networkReady;
+  const runtimeOpenable = !!access?.agent_runtime_url && access.agent_runtime_available;
+  const openStudio = async () => {
+    if (!studioOpenable) return;
+    try {
+      await openAccessTarget(instance.id, "studio");
+    } catch (err) {
+      push("error", err instanceof Error ? err.message : String(err));
+    }
+  };
+  const openRuntime = async () => {
+    if (!runtimeOpenable) return;
+    try {
+      await openAccessTarget(instance.id, "agent-runtime");
+    } catch (err) {
+      push("error", err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <Modal
       open
@@ -2015,37 +2329,54 @@ function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose:
           ) : null}
 
           <div className="rounded-lg border border-edge bg-white/[0.02] p-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="text-[11px] text-slate-300">Supabase Studio</div>
                 <div className="mt-1 text-[10px] text-slate-500">用户名：{access?.studio_username || "supabase"}</div>
               </div>
-              <Button size="sm" variant="ghost" icon={<Copy size={12} />} disabled={!access?.studio_url} onClick={() => void copy("Studio 地址", access?.studio_url || "")}>
-                复制地址
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant={studioOpenable ? "primary" : "secondary"}
+                  icon={<ExternalLink size={12} />}
+                  disabled={!studioOpenable}
+                  title={!studioOpenable ? (access?.studio_url && !networkReady ? "等待网络白名单生效" : undefined) : undefined}
+                  onClick={() => void openStudio()}
+                >
+                  打开 Studio
+                </Button>
+                <Button size="sm" variant="ghost" icon={<Copy size={12} />} disabled={!access?.studio_url} onClick={() => void copy("Studio 地址", access?.studio_url || "")}>
+                  复制地址
+                </Button>
+              </div>
             </div>
             <div className="mono mt-2 break-all text-[10px] text-slate-400">{access?.studio_url || "暂不可用"}</div>
             {access?.studio_available ? (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={revealing}
-                  disabled={!networkReady}
-                  onClick={() => void reveal()}
-                >
-                  {networkReady ? "显示密码" : "等待网络就绪"}
-                </Button>
-                {secret ? (
-                  <>
-                    <span className="mono text-[11px] text-amber">{secret.password}</span>
-                    <Button size="sm" variant="ghost" icon={<Copy size={12} />} onClick={() => void copy("Studio 密码", secret.password)}>
-                      复制密码
-                    </Button>
-                  </>
-                ) : null}
-                {revealError ? <div className="w-full text-[10px] text-rose">{revealError}</div> : null}
-              </div>
+              <>
+                <div className="mt-1 text-[10px] leading-5 text-slate-500">
+                  点击“打开 Studio”或“打开 Agent Runtime”会自动登录；如自动登录失败，可使用用户名 {access.studio_username || "supabase"} 和下方密码手动登录。
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={revealing}
+                    disabled={!networkReady}
+                    onClick={() => void reveal()}
+                  >
+                    {networkReady ? "显示密码" : "等待网络就绪"}
+                  </Button>
+                  {secret ? (
+                    <>
+                      <span className="mono text-[11px] text-amber">{secret.password}</span>
+                      <Button size="sm" variant="ghost" icon={<Copy size={12} />} onClick={() => void copy("Studio 密码", secret.password)}>
+                        复制密码
+                      </Button>
+                    </>
+                  ) : null}
+                  {revealError ? <div className="w-full text-[10px] text-rose">{revealError}</div> : null}
+                </div>
+              </>
             ) : (
               <div className="mt-2 text-[10px] text-amber">
                 {access?.studio_credential_status === "unreadable"
@@ -2058,11 +2389,23 @@ function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose:
           </div>
 
           <div className="rounded-lg border border-edge bg-white/[0.02] p-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] text-slate-300">Agent Runtime</div>
-              <Button size="sm" variant="ghost" icon={<Copy size={12} />} disabled={!access?.agent_runtime_available} onClick={() => void copy("Agent Runtime 地址", access?.agent_runtime_url || "")}>
-                复制地址
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant={runtimeOpenable ? "primary" : "secondary"}
+                  icon={<ExternalLink size={12} />}
+                  disabled={!runtimeOpenable}
+                  title={!runtimeOpenable ? "Agent Runtime 暂不可用" : undefined}
+                  onClick={() => void openRuntime()}
+                >
+                  打开 Agent Runtime
+                </Button>
+                <Button size="sm" variant="ghost" icon={<Copy size={12} />} disabled={!access?.agent_runtime_available} onClick={() => void copy("Agent Runtime 地址", access?.agent_runtime_url || "")}>
+                  复制地址
+                </Button>
+              </div>
             </div>
             <div className="mono mt-2 break-all text-[10px] text-slate-400">
               {access?.agent_runtime_available ? access.agent_runtime_url : "暂不可用"}
@@ -2070,7 +2413,7 @@ function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose:
           </div>
 
           <div className="rounded-lg border border-amber/25 bg-amber/[0.06] px-3 py-2.5 text-[10px] leading-5 text-amber">
-            访问前请确认当前浏览器出口 IP 已在实例白名单中；Studio 和 Agent Runtime 均使用该实例公网地址。
+            访问前请确认当前浏览器出口 IP 已在实例白名单中；自动登录完成后窗口地址会切回正常访问地址。
           </div>
         </div>
       )}

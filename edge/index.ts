@@ -2844,6 +2844,33 @@ async function normalizeInstanceDetailEncoding() {
   `);
 }
 
+async function ensurePoolConfigDefaults() {
+  await sql`
+    update pools p
+    set config = (
+      n.config
+      || case when n.config ? 'agent_runtime_enabled' then '{}'::jsonb else '{"agent_runtime_enabled": true}'::jsonb end
+      || case when n.config ? 'allow_user_agent_runtime' then '{}'::jsonb else '{"allow_user_agent_runtime": true}'::jsonb end
+    )::json,
+    updated_at = now()
+    from (
+      select id,
+             case when json_typeof(config) = 'string' and left(btrim(config #>> '{}'), 1) = '{'
+                  then (config #>> '{}')::jsonb
+                  else config::jsonb
+             end as config
+      from pools
+    ) n
+    where p.id = n.id
+      and jsonb_typeof(n.config) = 'object'
+      and (
+        (json_typeof(p.config) = 'string' and left(btrim(p.config #>> '{}'), 1) = '{')
+        or not (n.config ? 'agent_runtime_enabled')
+        or not (n.config ? 'allow_user_agent_runtime')
+      )
+  `;
+}
+
 async function ensurePgTagColumns() {
   await sql`alter table pool_instances add column if not exists pg_tags json not null default '[]'::json`;
   await sql`alter table shared_pgs add column if not exists tags json not null default '[]'::json`;
@@ -3034,6 +3061,7 @@ async function ensureBaseSchema() {
   const present = existing[0] || {};
   if (BASE_TABLE_NAMES.every((name) => !!present[name])) {
     await normalizeInstanceDetailEncoding();
+    await ensurePoolConfigDefaults();
     await ensurePgTagColumns();
     await ensureInstanceCredentialsTable();
     await ensureTimestamptzColumns(sql);
@@ -3045,6 +3073,7 @@ async function ensureBaseSchema() {
     await sql.unsafe(statement);
   }
   await normalizeInstanceDetailEncoding();
+  await ensurePoolConfigDefaults();
   await ensurePgTagColumns();
   await ensureInstanceCredentialsTable();
   await ensureTimestamptzColumns(sql);
@@ -3760,7 +3789,7 @@ async function overviewPayload(requestedRegionId = "") {
   }
   const unavailable = shared.filter((item: any) => !item.enabled || String(item.status || "").toLowerCase() !== "running");
   if (unavailable.length) alerts.push({ level: "warning", title: `${unavailable.length} 台共享 PG 不可用于新租户`, detail: "请检查共享 PG 的启用状态和运行状态。" });
-  if (region && !(region.pools || []).some((pool: any) => parseObject(pool.config).auto_refill)) {
+  if (region && !(region.pools || []).some((pool: any) => poolConfig(pool.config).auto_refill)) {
     alerts.push({ level: "info", title: "自动补货已关闭", detail: "需要手动预热实例，或到地域与资源池页面开启自动补货。" });
   }
   if (Number(failedTasks[0]?.total || 0) > 0) {
@@ -3907,6 +3936,10 @@ async function failTask(task: any, error: string, terminal = false, markInstance
   }
 }
 
+export function prewarmAgentRuntimeStep(configValue: unknown): "enable_agent_runtime" | "close_network" {
+  return poolConfig(configValue).agent_runtime_enabled !== false ? "enable_agent_runtime" : "close_network";
+}
+
 async function processPrewarm(task: any, inst: any) {
   const payload = parseObject(task.payload);
   const adapter = cloudAdapter(payload.cloud_mode || CLOUD_MODE, inst.region_id);
@@ -3914,7 +3947,7 @@ async function processPrewarm(task: any, inst: any) {
   const detail = parseObject(inst.detail);
   const poolRows = await sql`select * from pools where id = ${inst.pool_id} limit 1`;
   const pool = poolRows[0] || {};
-  const config = parseObject(pool.config);
+  const config = poolConfig(pool.config);
   if (step === "prepare") {
     let pgId = inst.pg_instance_id;
     if (!pgId) {
@@ -3997,10 +4030,11 @@ async function processPrewarm(task: any, inst: any) {
     if (data.status !== "Running") return scheduleTask(task, "wait_supabase", 60, "等待 Supabase Running", 10);
     const cloudDetail = { ...detail, cloud: data };
     await setInstance(inst.id, { detail: JSON.stringify(cloudDetail), error: null });
-    if (config.agent_runtime_enabled === true) {
-      return scheduleTask(task, "enable_agent_runtime", 68, "启用 Agent Runtime", 1);
+    const nextStep = prewarmAgentRuntimeStep(config);
+    if (nextStep === "enable_agent_runtime") {
+      return scheduleTask(task, nextStep, 68, "启用 Agent Runtime", 1);
     }
-    return scheduleTask(task, "close_network", 70, "关闭公网白名单", 1);
+    return scheduleTask(task, nextStep, 70, "关闭公网白名单", 1);
   }
   if (step === "enable_agent_runtime") {
     const current = await adapter.describeSupabase(inst.supabase_instance_id);
@@ -5001,7 +5035,7 @@ const DEFAULT_POOL_CONFIG = {
   allow_user_agent_runtime: true,
 };
 
-function poolConfig(value: unknown): Record<string, any> {
+export function poolConfig(value: unknown): Record<string, any> {
   const config = parseObject(value);
   return {
     ...DEFAULT_POOL_CONFIG,
