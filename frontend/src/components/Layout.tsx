@@ -42,6 +42,19 @@ const ADVANCED_NAV = [
 ];
 
 const NAV_ITEMS = [...MAIN_NAV, ...ADVANCED_NAV];
+const FULL_NAV = [
+  "/global",
+  "/",
+  "/pools",
+  "/instances",
+  "/sites",
+  "/capacity",
+  "/tasks",
+  "/users",
+  "/billing",
+  "/setup",
+  "/settings",
+].map((to) => NAV_ITEMS.find((item) => item.to === to)!);
 
 export function PoolMark() {
   return (
@@ -81,11 +94,12 @@ export function Layout() {
   const modeDot = waiting ? "bg-slate-500" : cloudMode === "real" ? "bg-acid" : "bg-cyan-400";
   const dbHost = overview?.database?.host || "未配置";
   const dbName = overview?.database?.database || "—";
-  const current = NAV_ITEMS.find((item) =>
+  const current = FULL_NAV.find((item) =>
     item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to),
   );
   const liteMode = uiMode === "lite";
-  const primaryNav = liteMode ? MAIN_NAV : NAV_ITEMS;
+  const primaryNav = liteMode ? MAIN_NAV : FULL_NAV;
+  const mobileNav = liteMode ? NAV_ITEMS : FULL_NAV;
 
   const renderNavItem = (item: (typeof NAV_ITEMS)[number]) => (
     <NavLink
@@ -235,7 +249,7 @@ export function Layout() {
             </div>
           </div>
           <nav className="flex gap-1 overflow-x-auto border-t border-edge/60 px-3 py-2 lg:hidden">
-            {NAV_ITEMS.map((item) => (
+            {mobileNav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
