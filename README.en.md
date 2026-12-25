@@ -18,6 +18,9 @@ RDS Supabase For Platforms is an experimental control plane for pre-warming Supa
 - Prewarm -> cold pool -> allocate/wake -> return lifecycle.
 - Shared PostgreSQL discovery, creation, capacity ratio management and optional cloud deletion.
 - Admin console and user portal with separate permission boundaries.
+- Two UI modes: `ui_mode=full` (complete dark UI) and `ui_mode=lite` (simplified light UI). Site users default to `lite`; app users and admins default to `full`; each user can switch modes from the user menu. Both modes share the same UI artifact, API permissions and data.
+- Simplified portal and admin console: user portals use a shared left sidebar; `lite` adds a light enterprise theme, a concise site table and a "Connect AI tools" entry. In `lite`, the admin console keeps core navigation (global overview, sites, accounts, setup wizard, settings/preflight) and moves other operations into a collapsible "Advanced operations" group (`full` keeps the complete navigation). Site lists filter by keyword/owner; user lists filter by keyword/role/portal-mode/status, and accounts can be disabled/enabled.
+- Setup wizard: `/setup` idempotently creates a region, opens the single-tenant portal, enables the pool, prewarms resources, writes site defaults and runs preflight checks, skipping steps that are already complete.
 - PAT authentication and `poolctl` CLI for user automation.
 - Task orchestration, retries, self-healing, API audit, pool cost views with per-user allocation estimates, and SSE real-time status.
 - Real and mock cloud adapters.
@@ -29,6 +32,7 @@ RDS Supabase For Platforms is an experimental control plane for pre-warming Supa
 - Per-user quotas and personal spaces: `per_app` is unlimited by default with an optional quota; `per_space` provides a logical allowance, one app per instance, and expansion requests with admin approval. Site mode defaults to `per_space` and also supports `per_app`.
 - Suspected-idle reminders based on portal activity, delivered to DingTalk through an outbox; no automatic reclaim, and users can mark an app/site as active.
 - Agent deployment entry: a site/app deploy-context API plus the `pool-supabase-deploy` skill (bundled `poolctl`) validates portal mode, creates/reuses a site or app, waits until ready, fetches the deploy context and writes a `0600` `.deploy.env`; agents then reuse `rds-supabase-builder` for DDL, RLS and Edge Functions inside the site's isolated schema/storage namespace.
+- AI tool access and remote MCP: in `lite` mode, the portal's "Connect AI tools" dialog creates a token and copies an `mcp.json`; `pool-api` exposes a stateless `/mcp` endpoint (PAT Bearer authentication) with 12 tools for site lifecycle, deploy context, restricted SQL execution and function deployment. `service_key` is never returned to clients, and SQL/function deployment are executed server-side.
 
 ## Architecture
 
@@ -90,6 +94,11 @@ Admin console:  https://<domain>/functions/v1/pool-ui/
 User portal:    https://<domain>/functions/v1/pool-ui/portal
 API:            https://<domain>/functions/v1/pool-api/api
 ```
+
+First setup: create the first admin account in the admin console, then use the
+`/setup` wizard (or configure manually under Settings → Preflight, Regions &
+Pools, and Platform Accounts) to prepare a region, single-tenant pool, resources
+and site defaults.
 
 For real cloud resources, explicitly set `CLOUD_MODE=real` and accept the cost
 risk. See [docs/deployment.en.md](docs/deployment.en.md) for the concise
@@ -216,6 +225,53 @@ Use `--public` for all-Internet access when the pool policy allows it. Cold
 instances and returns reset the Supabase instance allowlist to `127.0.0.1`.
 See [docs/api.md](docs/api.md).
 
+### Remote MCP access
+
+Site-mode users can create a PAT in the portal (`instances:read`,
+`instances:apply` and `credentials:read` are recommended). In `lite` mode, the
+"Connect AI tools" dialog can copy the generated `mcp.json` directly; paste the
+configuration into your local AI coding tool. No extra service is required.
+
+- Endpoint: `https://<control-plane-domain>/functions/v1/pool-api/mcp` (the
+  `/api/mcp` alias is also accepted).
+- Authentication: API Token only (`Authorization: Bearer pctl_...`); cookie
+  sessions are rejected.
+- Protocol: stateless Streamable HTTP / JSON-RPC over a single POST, supporting
+  `initialize`, `tools/list`, `tools/call` and `ping`.
+- Tools (12): `whoami`, `list_sites`, `get_site_status`, `create_site`,
+  `get_site_context`, `run_site_sql`, `deploy_site_function`,
+  `report_deployed`, `enable_site`, `disable_site`, `delete_site` and
+  `request_expansion`. Call `whoami` first to confirm `portal_mode=sites` and
+  remaining quota.
+- `initialize.instructions` embeds the site publishing workflow and hard
+  requirements, so an agent can create the site, run SQL/RLS, deploy the
+  function and publish without installing `poolctl` or a Skill locally.
+
+Example MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "rds-supabase": {
+      "url": "https://<control-plane-domain>/functions/v1/pool-api/mcp",
+      "headers": { "Authorization": "Bearer pctl_..." }
+    }
+  }
+}
+```
+
+Security boundaries:
+
+- `get_site_context` returns `supabase_url`, `anon_key`, schema, bucket/prefix,
+  `function_slug` and the site URL, but never the `service_key`.
+- `run_site_sql` executes inside the site's isolated schema. It creates a
+  restricted `mcp_<schema>` role on demand (only `usage`/`create` on that
+  schema, with `public` access revoked), wraps statements in a transaction, and
+  rejects transaction control, `set/reset role` and `copy ... program`.
+- `deploy_site_function` assembles and deploys to the fixed `function_slug`
+  (callers cannot choose another slug), uses `verify_jwt=false` for public
+  sites, and captures a function snapshot for disable/enable flows.
+
 ## Monitoring and alerts
 
 The control plane records heartbeats for the `pool-api` request layer and the background worker chain. A `pg_cron` watchdog in `supabase_db` writes stale-heartbeat events to `alert_outbox`; a separate `pool-notifier` Edge Function sends DingTalk alerts and recovery notices.
@@ -245,6 +301,13 @@ Alert text is written for customers: impact and recommended action come first; i
 - Users can only access their own instances. Only admins can delete resources.
 - Do not publish real credentials, instance IDs or customer data in public content.
 
+## Known limitations
+
+- `run_site_sql` rejects transaction control, role switching and `copy ... program`; split complex migrations or run them from the admin side.
+- After deploying a site function, the instance gateway may take a few seconds to refresh; a bare URL can briefly return 401 and succeed on retry.
+- There is no account deletion API yet; admins can only disable accounts.
+- `full` / `lite` only changes the UI layout and theme; permissions, data and API behavior are identical. Remote MCP is designed for the site publishing flow.
+
 ## Development
 
 ```bash
@@ -255,6 +318,10 @@ python3 -m unittest discover -s edge/tests -v
 ```
 
 A local mock development path is documented in [docs/development.md](docs/development.md).
+
+For the MCP end-to-end test, set `MCP_TEST_BASE`, `MCP_TEST_PASS`,
+`RDS_POOL_CONSOLE_ADMIN_USER` and `RDS_POOL_CONSOLE_ADMIN_PASSWORD`, then run
+`python3 edge/tests/mcp_e2e.py`. The script contains no hard-coded credentials.
 
 ## License
 

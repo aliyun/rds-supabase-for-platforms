@@ -21,6 +21,9 @@ RDS Supabase For Platforms 是一个面向 RDS Supabase 的冷热资源池控制
   - 多租共享池：多个 Supabase 实例共享 PG，只冻结/删除租户，不删除共享 PG。
 - **共享 PG 管理**：选择已有 Running PG 或直接新建；支持跨 VPC/AZ 挂载、按负载选择最空闲的 PG、容量比例管理，以及移除时可选删除云上 PG。
 - **双角色边界**：管理员管理资源池与生命周期；使用者通过独立门户或 CLI 自助申请、查看连接信息并归还，全程不接触云账号凭证。
+- **双界面模式**：`ui_mode` 支持 `full`（完整版深色）与 `lite`（简洁版浅色），站点使用者默认 `lite`，应用使用者和管理员默认 `full`；用户可在右上角用户菜单自行切换。两种模式共用同一套 UI 产物和接口权限，不涉及数据迁移。
+- **简化门户与管理台**：使用者门户统一采用左侧导航；`lite` 提供浅色企业风、更简洁的站点表格与「接入 AI 工具」入口。`lite` 模式下管理台主导航收敛为全局总览、站点管理、平台账号、初始化向导、设置与预检，其余运维页收进可折叠的「高级运维」（`full` 保留完整导航）。站点列表支持关键词/所有者筛选，账号列表支持关键词/角色/门户模式/状态筛选，账号支持停用/启用。
+- **初始化向导**：管理台 `/setup` 按顺序幂等完成创建地域、开放单租门户、启用资源池、预热资源、写入站点默认配置和环境预检，已就绪的步骤会自动跳过。
 - **真实 / Mock 双模式**：Mock 模式用于本地和演示；真实模式调用阿里云 RDS / RdsAi OpenAPI。
 - **Agent Runtime**：池级开关默认开启，新预热和未启用的实例归还时会启用沙箱和 Edge Functions。
 - **PG 标签**：单租和共享 PG 支持创建时打标签，存量 PG 支持管理员全量同步标签。
@@ -30,6 +33,7 @@ RDS Supabase For Platforms 是一个面向 RDS Supabase 的冷热资源池控制
 - **按人配额 / 个人空间**：`per_app` 模式默认不限制、可选实例配额；`per_space` 模式提供个人空间逻辑额度、一应用一实例和扩容申请审批。站点模式默认 `per_space`、兼容 `per_app`，站点额度按 `额度组数 × 每组站点数` 展示。
 - **疑似闲置提醒**：按门户活动时间识别长期未操作的使用中应用/站点组，写入提醒队列并通过钉钉发送；不自动回收，使用者可“标记为使用中”。
 - **Agent 部署入口**：门户提供站点/应用部署入口与 `pool-supabase-deploy` Skill，内置 `poolctl` 完成模式校验、创建/复用、等待就绪、获取部署上下文并写出 `0600` 的 `.deploy.env`；Agent 通过 PAT 获取地址与密钥后复用 `rds-supabase-builder`，在站点独立 Schema 与存储命名空间内建表、配置 RLS 和部署固定 function_slug。
+- **AI 工具接入与远程 MCP**：简洁版门户「接入 AI 工具」可生成 Token 并复制 `mcp.json`；`pool-api` 内置无状态远程 MCP 端点 `/mcp`（PAT Bearer 鉴权），提供站点生命周期、部署上下文、受限 SQL 执行和函数部署等 12 个工具；`service_key` 不下发，服务端代执行 SQL 与函数部署。
 - **运维能力**：任务状态机、失败重试、自愈巡检、API 审计、池成本统计与使用者成本分摊（按当前/当月资源归属估算）、SSE 实时状态。
 
 ## 架构
@@ -118,6 +122,8 @@ export CLOUD_MODE="real"
 3. 在「地域与资源池」新增地域（VPC / VSwitch）；
 4. 共享池添加 Running 的 PG，或对单租户池执行预热；
 5. 在「平台账号」创建使用者账号。
+
+也可以打开「初始化向导」(`/setup`)，按顺序幂等完成上述配置，已就绪的步骤会自动跳过。
 
 ## 已有实例升级 / 服务异常恢复
 
@@ -218,6 +224,35 @@ RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
 
 需要全网访问时可显式使用 `--public`，但仍受池级网络策略控制。冷池和归还时会自动把 Supabase 实例白名单重置为 `127.0.0.1`。Token 只能访问 `/api/v1/portal/*`，不能访问管理端、成本、任务日志或云凭证。详见 [docs/api.md](docs/api.md)。
 
+### 远程 MCP 接入（AI 编程工具）
+
+站点模式使用者可以在门户生成 PAT（建议包含 `instances:read`、`instances:apply`、`credentials:read`；简洁版「接入 AI 工具」可直接复制含 Token 的 `mcp.json`），将配置写入本机 AI 编程工具的 MCP 设置；无需单独部署服务。
+
+- 端点：`https://<控制面实例域名>/functions/v1/pool-api/mcp`（兼容 `/api/mcp` 别名）。
+- 鉴权：仅接受 API Token（`Authorization: Bearer pctl_...`），不接受 Cookie 会话。
+- 协议：无状态 Streamable HTTP / JSON-RPC，单次 POST 支持 `initialize`、`tools/list`、`tools/call`、`ping`。
+- 工具（12 个）：`whoami`、`list_sites`、`get_site_status`、`create_site`、`get_site_context`、`run_site_sql`、`deploy_site_function`、`report_deployed`、`enable_site`、`disable_site`、`delete_site`、`request_expansion`。调用前先用 `whoami` 确认 `portal_mode=sites` 和站点额度。
+- `initialize` 响应的 `instructions` 内置站点发布流程与硬规范，Agent 连接后即可创建站点、建表/RLS、部署函数并上线，无需本地安装 `poolctl` 或 Skill。
+
+MCP 配置示例：
+
+```json
+{
+  "mcpServers": {
+    "rds-supabase": {
+      "url": "https://<控制面实例域名>/functions/v1/pool-api/mcp",
+      "headers": { "Authorization": "Bearer pctl_..." }
+    }
+  }
+}
+```
+
+安全边界：
+
+- `get_site_context` 只返回 `supabase_url`、`anon_key`、Schema、Bucket/前缀、`function_slug` 和访问 URL，不返回 `service_key`。
+- `run_site_sql` 在站点独立 Schema 内执行：服务端幂等创建受限角色 `mcp_<schema>`（仅授予本站点 Schema 的 `usage`/`create`，并回收该角色在 `public` 的权限），自动包裹事务，并拒绝事务控制语句、`set/reset role` 与 `copy ... program`。
+- `deploy_site_function` 由服务端拼装并部署到固定 `function_slug`（不允许自传），公开站点默认 `verify_jwt=false`，并保存函数快照供停用/启用使用。
+
 ## 监控与告警
 
 控制面会为 `pool-api` 的 API 请求层和后台 worker 链路维护 heartbeat。`supabase_db` 中的 `pg_cron` watchdog 会在心跳超时后写入 `alert_outbox`，由独立的 `pool-notifier` 发送钉钉告警和恢复通知。
@@ -251,6 +286,13 @@ DINGTALK_WEBHOOK="https://..." DINGTALK_SECRET="SEC..." ./edge/upgrade.sh
 - 白名单使用独立分组 `pool_white`，不会覆盖实例的 `default` 分组及其中已有的 VPC 网段。
 - 不要在公开内容中粘贴真实凭证、实例 ID 或客户数据。
 
+## 已知限制
+
+- `run_site_sql` 禁止事务控制、角色切换与 `copy ... program`；复杂迁移脚本请拆分执行或走管理端。
+- 站点函数部署后，实例网关配置刷新可能有数秒延迟；刚部署的裸 URL 可能短暂返回 401，稍后重试即可。
+- 平台暂未提供删除账号接口，管理台只能停用账号。
+- `full` / `lite` 仅切换界面布局与主题，不改变账号权限、数据或 API 行为；远程 MCP 面向站点发布流程。
+
 ## 目录
 
 ```text
@@ -266,6 +308,7 @@ docs/                 架构与部署文档
 - 前端：`cd frontend && npm ci && npm test && npm run build`
 - Python 检查：`uvx ruff check cli edge`、`python3 -m unittest discover -s cli/tests -v` 和 `python3 -m unittest discover -s edge/tests -v`
 - 本地 Mock 环境：见 [docs/development.md](docs/development.md)
+- MCP 端到端测试：设置 `MCP_TEST_BASE`、`MCP_TEST_PASS`、`RDS_POOL_CONSOLE_ADMIN_USER`、`RDS_POOL_CONSOLE_ADMIN_PASSWORD` 后运行 `python3 edge/tests/mcp_e2e.py`（脚本不含硬编码凭据）。
 - 提交前请用 Mock 模式跑一遍登录、预热、分配、归还和容量展示。
 
 ## License
