@@ -4,7 +4,9 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Gauge,
   Globe2,
+  KeyRound,
   Pencil,
   Plus,
   RefreshCw,
@@ -16,7 +18,7 @@ import { api, API_BASE } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { cx, relativeTime } from "../lib/format";
 import type { PortalOverview, SiteInfo } from "../lib/types";
-import { PortalShell, TokenModal } from "./Portal";
+import { PortalShell, TokenModal, type PortalNavItem } from "./Portal";
 import {
   Badge,
   Button,
@@ -60,6 +62,7 @@ export function SitePortalFullApp() {
   const [data, setData] = useState<PortalOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<"sites" | "resources">("sites");
   const [tokensOpen, setTokensOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
@@ -144,9 +147,58 @@ export function SitePortalFullApp() {
     }
   };
 
+  const changeView = (next: "sites" | "resources") => {
+    setView(next);
+    window.scrollTo({ top: 0 });
+  };
+  const viewTitle = view === "sites" ? "我的站点" : "资源与额度";
+  const navItems: PortalNavItem[] = [
+    {
+      key: "sites",
+      label: "我的站点",
+      icon: <Globe2 size={16} />,
+      active: view === "sites",
+      onClick: () => changeView("sites"),
+    },
+    {
+      key: "resources",
+      label: "资源与额度",
+      icon: <Gauge size={16} />,
+      active: view === "resources",
+      onClick: () => changeView("resources"),
+    },
+    { key: "agent", label: "接入 AI 工具", icon: <Rocket size={16} />, onClick: () => setAgentOpen(true) },
+    { key: "tokens", label: "API Token", icon: <KeyRound size={16} />, onClick: () => setTokensOpen(true) },
+  ];
+  const shellActions = (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<RefreshCw size={13} className={loading ? "animate-spin" : ""} />}
+        onClick={() => void load()}
+      >
+        刷新
+      </Button>
+      <span className="hidden sm:inline-flex">
+        <Button size="sm" variant="secondary" icon={<KeyRound size={13} />} onClick={() => setTokensOpen(true)}>
+          API Token
+        </Button>
+      </span>
+      <span className="hidden sm:inline-flex">
+        <Button size="sm" variant="secondary" icon={<Rocket size={13} />} onClick={() => setAgentOpen(true)}>
+          Agent 创建部署
+        </Button>
+      </span>
+      <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setCreateOpen(true)}>
+        新建站点
+      </Button>
+    </>
+  );
+
   if (loading && !data) {
     return (
-      <PortalShell>
+      <PortalShell title={viewTitle} eyebrow={view === "sites" ? "SITES" : "RESOURCES"} brandLabel="我的站点" navItems={navItems} actions={shellActions}>
         <div className="flex items-center justify-center py-32">
           <Spinner size={24} />
         </div>
@@ -155,36 +207,14 @@ export function SitePortalFullApp() {
   }
 
   return (
-    <PortalShell>
+    <PortalShell title={viewTitle} eyebrow={view === "sites" ? "SITES" : "RESOURCES"} brandLabel="我的站点" navItems={navItems} actions={shellActions}>
       <div className="space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="label-eyebrow">SUPABASE SITE PORTAL</div>
-            <h1 className="display-title mt-1 text-3xl font-semibold text-white">我的站点</h1>
-            <p className="mt-2 max-w-2xl text-xs leading-6 text-slate-400">
-              {user?.display_name || user?.username}，在这里管理你的站点。每个站点独立部署函数，并使用独立的数据库
-              Schema 和存储空间；资源由平台自动准备。
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              icon={<RefreshCw size={14} className={loading ? "animate-spin" : ""} />}
-              onClick={() => void load()}
-            >
-              刷新
-            </Button>
-            <Button variant="secondary" icon={<Clock3 size={14} />} onClick={() => setTokensOpen(true)}>
-              API Token
-            </Button>
-            <Button variant="secondary" icon={<Rocket size={14} />} onClick={() => setAgentOpen(true)}>
-              Agent 创建部署
-            </Button>
-            <Button variant="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
-              新建站点
-            </Button>
-          </div>
-        </div>
+        {view === "sites" ? (
+          <>
+        <p className="max-w-2xl text-xs leading-6 text-slate-400">
+          {user?.display_name || user?.username}，在这里管理你的站点。每个站点独立部署函数，并使用独立的数据库
+          Schema 和存储空间；资源由平台自动准备。
+        </p>
 
         {error ? (
           <div className="flex items-start gap-2 rounded-lg border border-rose/30 bg-rose/[0.07] px-3 py-2.5 text-[11px] text-rose">
@@ -214,74 +244,7 @@ export function SitePortalFullApp() {
           />
         </div>
 
-        {quota?.allocation_mode === "per_space" && data?.space ? (
-          <Card className="p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="display-title text-sm text-slate-200">{data.space.name}</div>
-                <div className="mt-1 text-[11px] leading-5 text-slate-500">
-                  站点模式 · 站点额度按空间配额自动分配，平台自动准备运行资源；额度用完可申请扩容。
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Plus size={12} />}
-                disabled={!!data.pending_expansion}
-                onClick={() => setExpansionOpen(true)}
-              >
-                {data.pending_expansion ? "扩容申请待处理" : "申请扩容"}
-              </Button>
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
-                <div className="text-[10px] text-slate-500">站点已用 / 上限</div>
-                <div className="mono mt-1 text-sm text-slate-200">
-                  {quota.used_sites} <span className="text-[10px] text-slate-500">/ {quota.limit ?? 0}</span>
-                </div>
-                <Progress
-                  className="mt-2"
-                  value={quota.limit ? Math.min(100, (quota.used_sites / quota.limit) * 100) : 0}
-                  tone={quota.exhausted ? "amber" : "violet"}
-                />
-              </div>
-              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
-                <div className="text-[10px] text-slate-500">剩余站点额度</div>
-                <div className="mono mt-1 text-sm text-acid">{quota.remaining ?? "不限"}</div>
-                <div className="mt-2 text-[9px] text-slate-600">删除站点会自动释放对应额度</div>
-              </div>
-              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
-                <div className="text-[10px] text-slate-500">可用 / 已停用</div>
-                <div className="mono mt-1 text-sm text-cyan-300">
-                  {activeCount} <span className="text-[10px] text-slate-500">/ {sites.filter((item) => item.status === "disabled").length}</span>
-                </div>
-                <div className="mt-2 text-[9px] text-slate-600">停用站点保留数据和函数快照</div>
-              </div>
-            </div>
-            {data.pending_expansion ? (
-              <div className="mt-3 rounded-lg border border-amber/25 bg-amber/[0.06] px-3 py-2.5 text-[10px] leading-5 text-amber">
-                已提交扩容申请：增加 {data.pending_expansion.requested_instances} 份额度，
-                {data.pending_expansion.created_at ? `提交于 ${relativeTime(data.pending_expansion.created_at)}` : ""}，等待管理员处理。
-              </div>
-            ) : null}
-          </Card>
-        ) : quota?.allocation_mode === "per_app" ? (
-          <Card className="p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-300">
-                当前站点额度：
-                {quota.unlimited
-                  ? `已使用 ${quota.used_sites} 个站点，不限额度`
-                  : `${quota.used_sites} / ${quota.limit ?? 0}`}
-              </span>
-              <span className="text-[10px] text-slate-500">
-                {quota.unlimited ? "无需扩容申请" : "额度用完请联系管理员调整配额"}
-              </span>
-            </div>
-          </Card>
-        ) : null}
-
-        <Card className="p-5">
+        <Card id="site-list" className="scroll-mt-24 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Globe2 size={15} className="text-cyan-300" />
@@ -422,6 +385,84 @@ export function SitePortalFullApp() {
             />
           )}
         </Card>
+          </>
+        ) : (
+          <>
+        {error ? (
+          <div className="flex items-start gap-2 rounded-lg border border-rose/30 bg-rose/[0.07] px-3 py-2.5 text-[11px] text-rose">
+            <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+            {error}
+          </div>
+        ) : null}
+
+        {quota?.allocation_mode === "per_space" && data?.space ? (
+          <Card id="site-quota" className="scroll-mt-24 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="display-title text-sm text-slate-200">{data.space.name}</div>
+                <div className="mt-1 text-[11px] leading-5 text-slate-500">
+                  站点模式 · 站点额度按空间配额自动分配，平台自动准备运行资源；额度用完可申请扩容。
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus size={12} />}
+                disabled={!!data.pending_expansion}
+                onClick={() => setExpansionOpen(true)}
+              >
+                {data.pending_expansion ? "扩容申请待处理" : "申请扩容"}
+              </Button>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">站点已用 / 上限</div>
+                <div className="mono mt-1 text-sm text-slate-200">
+                  {quota.used_sites} <span className="text-[10px] text-slate-500">/ {quota.limit ?? 0}</span>
+                </div>
+                <Progress
+                  className="mt-2"
+                  value={quota.limit ? Math.min(100, (quota.used_sites / quota.limit) * 100) : 0}
+                  tone={quota.exhausted ? "amber" : "violet"}
+                />
+              </div>
+              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">剩余站点额度</div>
+                <div className="mono mt-1 text-sm text-acid">{quota.remaining ?? "不限"}</div>
+                <div className="mt-2 text-[9px] text-slate-600">删除站点会自动释放对应额度</div>
+              </div>
+              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">可用 / 已停用</div>
+                <div className="mono mt-1 text-sm text-cyan-300">
+                  {activeCount} <span className="text-[10px] text-slate-500">/ {sites.filter((item) => item.status === "disabled").length}</span>
+                </div>
+                <div className="mt-2 text-[9px] text-slate-600">停用站点保留数据和函数快照</div>
+              </div>
+            </div>
+            {data.pending_expansion ? (
+              <div className="mt-3 rounded-lg border border-amber/25 bg-amber/[0.06] px-3 py-2.5 text-[10px] leading-5 text-amber">
+                已提交扩容申请：增加 {data.pending_expansion.requested_instances} 份额度，
+                {data.pending_expansion.created_at ? `提交于 ${relativeTime(data.pending_expansion.created_at)}` : ""}，等待管理员处理。
+              </div>
+            ) : null}
+          </Card>
+        ) : quota?.allocation_mode === "per_app" ? (
+          <Card id="site-quota" className="scroll-mt-24 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-300">
+                当前站点额度：
+                {quota.unlimited
+                  ? `已使用 ${quota.used_sites} 个站点，不限额度`
+                  : `${quota.used_sites} / ${quota.limit ?? 0}`}
+              </span>
+              <span className="text-[10px] text-slate-500">
+                {quota.unlimited ? "无需扩容申请" : "额度用完请联系管理员调整配额"}
+              </span>
+            </div>
+          </Card>
+        ) : null}
+          </>
+        )}
       </div>
 
       <TokenModal open={tokensOpen} onClose={() => setTokensOpen(false)} mode="sites" />

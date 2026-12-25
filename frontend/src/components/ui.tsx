@@ -69,18 +69,20 @@ export function Button({
 }
 
 export function Card({
+  id,
   className,
   children,
   noCorners,
   glow,
 }: {
+  id?: string;
   className?: string;
   children: ReactNode;
   noCorners?: boolean;
   glow?: "cyan" | "acid" | "violet" | "rose" | "none";
 }) {
   const glowClass = glow && glow !== "none" ? "shadow-glow" : "";
-  return <div className={cx("panel", !noCorners && "hud-corners", glowClass, className)}>{children}</div>;
+  return <div id={id} className={cx("panel", !noCorners && "hud-corners", glowClass, className)}>{children}</div>;
 }
 
 export function Badge({ children, className, dot }: { children: ReactNode; className?: string; dot?: string }) {

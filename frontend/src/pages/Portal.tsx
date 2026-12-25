@@ -9,6 +9,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  Gauge,
   Globe2,
   KeyRound,
   Layers,
@@ -76,6 +77,7 @@ export function PortalApp() {
   const [tokensOpen, setTokensOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
   const [appSearch, setAppSearch] = useState("");
+  const [view, setView] = useState<"apps" | "resources">("apps");
   const { push } = useToast();
 
   const load = useCallback(async () => {
@@ -160,10 +162,53 @@ export function PortalApp() {
   const quotaLimit = data?.quota?.limit ?? 0;
   const quotaRemaining = data?.quota?.remaining;
   const quotaExhausted = data?.quota?.exhausted === true;
+  const changeView = (next: "apps" | "resources") => {
+    setView(next);
+    window.scrollTo({ top: 0 });
+  };
+  const viewTitle = view === "apps" ? "我的应用" : "资源与额度";
+  const navItems: PortalNavItem[] = [
+    {
+      key: "apps",
+      label: "我的应用",
+      icon: <Boxes size={16} />,
+      active: view === "apps",
+      onClick: () => changeView("apps"),
+    },
+    {
+      key: "resources",
+      label: "资源与额度",
+      icon: <Gauge size={16} />,
+      active: view === "resources",
+      onClick: () => changeView("resources"),
+    },
+    { key: "tokens", label: "API Token", icon: <KeyRound size={16} />, onClick: () => setTokensOpen(true) },
+    { key: "docs", label: "开发接入", icon: <Terminal size={16} />, onClick: () => setDocsOpen(true) },
+  ];
+  const shellActions = (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<RefreshCw size={13} className={loading ? "animate-spin" : ""} />}
+        onClick={() => void load()}
+      >
+        刷新
+      </Button>
+      <span className="hidden sm:inline-flex">
+        <Button size="sm" variant="secondary" icon={<KeyRound size={13} />} onClick={() => setTokensOpen(true)}>
+          API Token
+        </Button>
+      </span>
+      <Button size="sm" variant="primary" icon={<Plus size={13} />} disabled={!regions.length} onClick={() => openApply()}>
+        申请实例
+      </Button>
+    </>
+  );
 
   if (loading && !data) {
     return (
-      <PortalShell>
+      <PortalShell title={viewTitle} eyebrow={view === "apps" ? "APPLICATIONS" : "RESOURCES"} brandLabel="我的应用" navItems={navItems} actions={shellActions}>
         <div className="flex items-center justify-center py-32">
           <Spinner size={24} />
         </div>
@@ -172,38 +217,14 @@ export function PortalApp() {
   }
 
   return (
-    <PortalShell>
+    <PortalShell title={viewTitle} eyebrow={view === "apps" ? "APPLICATIONS" : "RESOURCES"} brandLabel="我的应用" navItems={navItems} actions={shellActions}>
       <div className="space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="label-eyebrow">SUPABASE RESOURCE PORTAL</div>
-            <h1 className="display-title mt-1 text-3xl font-semibold text-slate-100">我的资源门户</h1>
-            <p className="mt-2 max-w-2xl text-xs leading-6 text-slate-400">
-              {user?.display_name || user?.username}，从这里选择地域申请 Supabase
-              实例，用于你自己的应用项目。资源规格由管理员统一配置。
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              icon={<RefreshCw size={14} className={loading ? "animate-spin" : ""} />}
-              onClick={() => void load()}
-            >
-              刷新
-            </Button>
-            <Button variant="secondary" icon={<KeyRound size={14} />} onClick={() => setTokensOpen(true)}>
-              API Token
-            </Button>
-            <Button
-              variant="primary"
-              icon={<Plus size={14} />}
-              disabled={!regions.length}
-              onClick={() => openApply()}
-            >
-              申请实例
-            </Button>
-          </div>
-        </div>
+        {view === "apps" ? (
+          <>
+        <p className="max-w-2xl text-xs leading-6 text-slate-400">
+          {user?.display_name || user?.username}，从这里选择地域申请 Supabase
+          实例，用于你自己的应用项目。资源规格由管理员统一配置。
+        </p>
 
         {error ? (
           <div className="flex items-start gap-2 rounded-lg border border-rose/30 bg-rose/[0.07] px-3 py-2.5 text-[11px] text-rose">
@@ -243,224 +264,7 @@ export function PortalApp() {
           />
         </div>
 
-        {data?.allocation_mode === "per_space" && data.space ? (
-          <Card className="p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violet/25 bg-violet/[0.06] text-violet">
-                  <Layers size={17} />
-                </span>
-                <div>
-                  <div className="display-title text-sm text-slate-200">{data.space.name}</div>
-                  <div className="mt-1 text-[11px] leading-5 text-slate-500">
-                    个人空间模式 · 一应用一实例，额度为逻辑上限，不预分配实例；额度用完可提交扩容申请。
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" icon={<Rocket size={12} />} onClick={() => openApply()}>
-                  空间内新建应用
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<Plus size={12} />}
-                  disabled={!!data.pending_expansion}
-                  onClick={() => setExpansionOpen(true)}
-                >
-                  {data.pending_expansion ? "扩容申请待处理" : "申请扩容"}
-                </Button>
-              </div>
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
-                <div className="text-[10px] text-slate-500">实例额度</div>
-                <div className="mono mt-1 text-sm text-slate-200">
-                  {quotaUsed} <span className="text-[10px] text-slate-500">/ {quotaLimit}</span>
-                </div>
-                <Progress
-                  className="mt-2"
-                  value={quotaLimit ? Math.min(100, (quotaUsed / quotaLimit) * 100) : 0}
-                  tone={quotaExhausted ? "amber" : "violet"}
-                />
-              </div>
-              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
-                <div className="text-[10px] text-slate-500">剩余额度</div>
-                <div className="mono mt-1 text-sm text-acid">
-                  {quotaRemaining === null ? "不限" : quotaRemaining ?? 0}
-                </div>
-                <div className="mt-2 text-[9px] text-slate-600">归还实例不释放额度，删除由管理员执行</div>
-              </div>
-              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
-                <div className="text-[10px] text-slate-500">空间应用</div>
-                <div className="mono mt-1 text-sm text-cyan-300">{spaceApps.length}</div>
-                <div className="mt-2 text-[9px] text-slate-600">
-                  使用中 {spaceInstances.filter((item) => item.status === "InUse").length}
-                </div>
-              </div>
-            </div>
-            {data.pending_expansion ? (
-              <div className="mt-3 rounded-lg border border-amber/25 bg-amber/[0.06] px-3 py-2.5 text-[10px] leading-5 text-amber">
-                已提交扩容申请：增加 {data.pending_expansion.requested_instances} 个实例额度，
-                {data.pending_expansion.created_at ? `提交于 ${relativeTime(data.pending_expansion.created_at)}` : ""}，等待管理员处理。
-              </div>
-            ) : null}
-            <div className="mt-4">
-              <div className="flex items-center justify-between">
-                <div className="display-title text-xs text-slate-300">空间应用</div>
-                <span className="text-[10px] text-slate-600">应用名创建后不可修改；描述可随时编辑</span>
-              </div>
-              {spaceApps.length ? (
-                <div className="mt-2 grid gap-2 md:grid-cols-2">
-                  {spaceApps.map((app) => {
-                    const instance = spaceInstances.find((item) => item.id === app.instance_id) || null;
-                    const idle = instance?.status === "InUse" && Number(app.idle_days ?? 0) >= idleDays;
-                    return (
-                      <div
-                        key={app.id}
-                        className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[12px] text-slate-200">{app.name}</span>
-                              {instance ? <StatusBadge status={instance.status} /> : null}
-                              {idle ? (
-                                <Badge className="border-amber/25 bg-amber/[0.07] text-amber">疑似闲置</Badge>
-                              ) : null}
-                            </div>
-                            <div className="mt-1 line-clamp-2 text-[10px] leading-5 text-slate-500">
-                              {app.description || "暂无描述"}
-                            </div>
-                            <div className="mono mt-1 text-[9px] text-slate-600">{app.id}</div>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Pencil size={11} />}
-                              onClick={() => setAppEditTarget(app)}
-                            >
-                              描述
-                            </Button>
-                            {instance?.status === "InUse" ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                icon={<Clock3 size={11} />}
-                                onClick={() => void markActive(app.id)}
-                              >
-                                标记使用中
-                              </Button>
-                            ) : null}
-                            {instance?.status === "InUse" ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                icon={<Rocket size={11} />}
-                                onClick={() => setDeployTarget(instance)}
-                              >
-                                部署
-                              </Button>
-                            ) : null}
-                            {instance?.status === "InUse" ? (
-                              <AccessMenu
-                                instance={instance}
-                                onOpenAccess={(target) => setAccessTarget(target)}
-                              />
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="mt-2 rounded-lg border border-dashed border-edge px-3 py-5 text-center text-[11px] text-slate-500">
-                  空间内还没有应用，点击「空间内新建应用」开始。
-                </div>
-              )}
-            </div>
-          </Card>
-        ) : null}
-
-        <Card className="p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Globe2 size={15} className="text-cyan-400" />
-              <span className="display-title text-sm text-slate-200">可申请地域</span>
-              <span className="text-[10px] text-slate-500">管理员按地域开放，可在单租户池与共享池之间选择</span>
-            </div>
-            <span className="text-[10px] text-slate-500">
-              最后更新 {data?.fetched_at ? relativeTime(data.fetched_at) : "—"}
-            </span>
-          </div>
-          {regions.length ? (
-            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {regions.map((region) => (
-                <div key={region.region_id} className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="display-title text-sm text-slate-100">{region.name}</div>
-                      <div className="mono mt-0.5 text-[10px] text-slate-600">{region.region_id}</div>
-                    </div>
-                    <Badge className="border-edge bg-overlay/[0.03] text-slate-400">
-                      {region.pools.length > 1 ? "可选两种池" : "单一池模式"}
-                    </Badge>
-                  </div>
-                  <div className="mt-3 space-y-2">
-                    {region.pools.map((pool) => (
-                      <div
-                        key={pool.mode}
-                        className={cx(
-                          "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2",
-                          pool.mode === "single"
-                            ? "border-cyan/20 bg-cyan/[0.03]"
-                            : "border-violet/20 bg-violet/[0.03]",
-                        )}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <Badge className={MODE_META[pool.mode].badge}>{pool.mode_label}</Badge>
-                            <span className="text-[10px] text-slate-500">
-                              可申请{" "}
-                              <span className={pool.available ? "text-acid" : "text-slate-500"}>{pool.available}</span>
-                            </span>
-                          </div>
-                          <div className="mt-1 truncate text-[10px] text-slate-500">
-                            {pool.pool_name} · 使用中 {pool.in_use} · 目标空闲 {pool.target}
-                          </div>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant={pool.available ? "primary" : "secondary"}
-                          icon={<ArrowRight size={12} />}
-                          onClick={() => openApply(region, pool.mode)}
-                        >
-                          申请
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-[10px] text-slate-600">
-                    <span>目标空闲合计 {region.target}</span>
-                    <span>
-                      可申请合计 <span className="mono text-slate-400">{region.available}</span>
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              icon={<Globe2 size={24} />}
-              title="暂无开放地域"
-              description="管理员开放地域门户并预热冷池后，你可以在这里申请实例。"
-            />
-          )}
-        </Card>
-
-        <Card className="overflow-hidden">
+        <Card id="portal-apps" className="scroll-mt-24 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-3">
             <div className="flex items-center gap-2">
               <Database size={15} className="text-cyan-400" />
@@ -691,7 +495,7 @@ export function PortalApp() {
           )}
         </Card>
 
-        <Card className="p-5">
+        <Card id="portal-docs" className="scroll-mt-24 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan/25 bg-cyan/[0.06] text-cyan-300">
@@ -719,6 +523,234 @@ export function PortalApp() {
           <span className="text-slate-400">权限说明：</span>{" "}
           你只能看到并操作自己申请的实例；实例规格由管理员配置，使用者不可修改。归还实例会停止运行并保留数据给同名应用下次使用；删除实例需要联系管理员，使用者没有删除权限。
         </div>
+          </>
+        ) : (
+          <>
+        {error ? (
+          <div className="flex items-start gap-2 rounded-lg border border-rose/30 bg-rose/[0.07] px-3 py-2.5 text-[11px] text-rose">
+            <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+            {error}
+          </div>
+        ) : null}
+
+        {data?.allocation_mode === "per_space" && data.space ? (
+          <Card id="portal-space" className="scroll-mt-24 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violet/25 bg-violet/[0.06] text-violet">
+                  <Layers size={17} />
+                </span>
+                <div>
+                  <div className="display-title text-sm text-slate-200">{data.space.name}</div>
+                  <div className="mt-1 text-[11px] leading-5 text-slate-500">
+                    个人空间模式 · 一应用一实例，额度为逻辑上限，不预分配实例；额度用完可提交扩容申请。
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" icon={<Rocket size={12} />} onClick={() => openApply()}>
+                  空间内新建应用
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Plus size={12} />}
+                  disabled={!!data.pending_expansion}
+                  onClick={() => setExpansionOpen(true)}
+                >
+                  {data.pending_expansion ? "扩容申请待处理" : "申请扩容"}
+                </Button>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">实例额度</div>
+                <div className="mono mt-1 text-sm text-slate-200">
+                  {quotaUsed} <span className="text-[10px] text-slate-500">/ {quotaLimit}</span>
+                </div>
+                <Progress
+                  className="mt-2"
+                  value={quotaLimit ? Math.min(100, (quotaUsed / quotaLimit) * 100) : 0}
+                  tone={quotaExhausted ? "amber" : "violet"}
+                />
+              </div>
+              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">剩余额度</div>
+                <div className="mono mt-1 text-sm text-acid">
+                  {quotaRemaining === null ? "不限" : quotaRemaining ?? 0}
+                </div>
+                <div className="mt-2 text-[9px] text-slate-600">归还实例不释放额度，删除由管理员执行</div>
+              </div>
+              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">空间应用</div>
+                <div className="mono mt-1 text-sm text-cyan-300">{spaceApps.length}</div>
+                <div className="mt-2 text-[9px] text-slate-600">
+                  使用中 {spaceInstances.filter((item) => item.status === "InUse").length}
+                </div>
+              </div>
+            </div>
+            {data.pending_expansion ? (
+              <div className="mt-3 rounded-lg border border-amber/25 bg-amber/[0.06] px-3 py-2.5 text-[10px] leading-5 text-amber">
+                已提交扩容申请：增加 {data.pending_expansion.requested_instances} 个实例额度，
+                {data.pending_expansion.created_at ? `提交于 ${relativeTime(data.pending_expansion.created_at)}` : ""}，等待管理员处理。
+              </div>
+            ) : null}
+            <div className="mt-4">
+              <div className="flex items-center justify-between">
+                <div className="display-title text-xs text-slate-300">空间应用</div>
+                <span className="text-[10px] text-slate-600">应用名创建后不可修改；描述可随时编辑</span>
+              </div>
+              {spaceApps.length ? (
+                <div className="mt-2 grid gap-2 md:grid-cols-2">
+                  {spaceApps.map((app) => {
+                    const instance = spaceInstances.find((item) => item.id === app.instance_id) || null;
+                    const idle = instance?.status === "InUse" && Number(app.idle_days ?? 0) >= idleDays;
+                    return (
+                      <div
+                        key={app.id}
+                        className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[12px] text-slate-200">{app.name}</span>
+                              {instance ? <StatusBadge status={instance.status} /> : null}
+                              {idle ? (
+                                <Badge className="border-amber/25 bg-amber/[0.07] text-amber">疑似闲置</Badge>
+                              ) : null}
+                            </div>
+                            <div className="mt-1 line-clamp-2 text-[10px] leading-5 text-slate-500">
+                              {app.description || "暂无描述"}
+                            </div>
+                            <div className="mono mt-1 text-[9px] text-slate-600">{app.id}</div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<Pencil size={11} />}
+                              onClick={() => setAppEditTarget(app)}
+                            >
+                              描述
+                            </Button>
+                            {instance?.status === "InUse" ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<Clock3 size={11} />}
+                                onClick={() => void markActive(app.id)}
+                              >
+                                标记使用中
+                              </Button>
+                            ) : null}
+                            {instance?.status === "InUse" ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<Rocket size={11} />}
+                                onClick={() => setDeployTarget(instance)}
+                              >
+                                部署
+                              </Button>
+                            ) : null}
+                            {instance?.status === "InUse" ? (
+                              <AccessMenu
+                                instance={instance}
+                                onOpenAccess={(target) => setAccessTarget(target)}
+                              />
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="mt-2 rounded-lg border border-dashed border-edge px-3 py-5 text-center text-[11px] text-slate-500">
+                  空间内还没有应用，点击「空间内新建应用」开始。
+                </div>
+              )}
+            </div>
+          </Card>
+        ) : null}
+
+        <Card id="portal-regions" className="scroll-mt-24 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Globe2 size={15} className="text-cyan-400" />
+              <span className="display-title text-sm text-slate-200">可申请地域</span>
+              <span className="text-[10px] text-slate-500">管理员按地域开放，可在单租户池与共享池之间选择</span>
+            </div>
+            <span className="text-[10px] text-slate-500">
+              最后更新 {data?.fetched_at ? relativeTime(data.fetched_at) : "—"}
+            </span>
+          </div>
+          {regions.length ? (
+            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {regions.map((region) => (
+                <div key={region.region_id} className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="display-title text-sm text-slate-100">{region.name}</div>
+                      <div className="mono mt-0.5 text-[10px] text-slate-600">{region.region_id}</div>
+                    </div>
+                    <Badge className="border-edge bg-overlay/[0.03] text-slate-400">
+                      {region.pools.length > 1 ? "可选两种池" : "单一池模式"}
+                    </Badge>
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    {region.pools.map((pool) => (
+                      <div
+                        key={pool.mode}
+                        className={cx(
+                          "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2",
+                          pool.mode === "single"
+                            ? "border-cyan/20 bg-cyan/[0.03]"
+                            : "border-violet/20 bg-violet/[0.03]",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Badge className={MODE_META[pool.mode].badge}>{pool.mode_label}</Badge>
+                            <span className="text-[10px] text-slate-500">
+                              可申请{" "}
+                              <span className={pool.available ? "text-acid" : "text-slate-500"}>{pool.available}</span>
+                            </span>
+                          </div>
+                          <div className="mt-1 truncate text-[10px] text-slate-500">
+                            {pool.pool_name} · 使用中 {pool.in_use} · 目标空闲 {pool.target}
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant={pool.available ? "primary" : "secondary"}
+                          icon={<ArrowRight size={12} />}
+                          onClick={() => openApply(region, pool.mode)}
+                        >
+                          申请
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-[10px] text-slate-600">
+                    <span>目标空闲合计 {region.target}</span>
+                    <span>
+                      可申请合计 <span className="mono text-slate-400">{region.available}</span>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              icon={<Globe2 size={24} />}
+              title="暂无开放地域"
+              description="管理员开放地域门户并预热冷池后，你可以在这里申请实例。"
+            />
+          )}
+        </Card>
+          </>
+        )}
       </div>
 
       <ApplyModal
@@ -796,29 +828,110 @@ export function PortalApp() {
   );
 }
 
-export function PortalShell({ children }: { children: ReactNode }) {
+export type PortalNavItem = {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  active?: boolean;
+  onClick?: () => void;
+};
+
+export function PortalShell({
+  children,
+  title,
+  eyebrow,
+  brandLabel = "使用者门户",
+  navItems = [],
+  actions,
+}: {
+  children: ReactNode;
+  title: string;
+  eyebrow?: string;
+  brandLabel?: string;
+  navItems?: PortalNavItem[];
+  actions?: ReactNode;
+}) {
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-edge bg-ink-900/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-8">
-          <div className="flex items-center gap-3">
-            <PoolMark />
-            <div>
-              <div className="display-title text-[15px] font-semibold tracking-wide text-slate-100">RESOURCE PORTAL</div>
-              <div className="text-[9px] uppercase tracking-[0.22em] text-slate-500">RDS Supabase For Platforms · 使用者门户</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge className="border-violet/25 bg-violet/[0.07] text-violet">使用者</Badge>
-            <UserMenu />
+    <div className="flex min-h-screen">
+      <aside className="sticky top-0 hidden h-screen w-[220px] shrink-0 flex-col border-r border-edge bg-surface lg:flex">
+        <div className="flex items-center gap-3 border-b border-edge px-5 py-4">
+          <PoolMark />
+          <div>
+            <div className="display-title text-[14px] font-semibold text-slate-100">{brandLabel}</div>
+            <div className="text-[9px] uppercase tracking-[0.18em] text-slate-500">RDS Supabase</div>
           </div>
         </div>
-      </header>
-      <main className="mx-auto max-w-[1440px] px-4 py-6 lg:px-8">{children}</main>
-      <footer className="mx-auto flex max-w-[1440px] items-center justify-between px-4 py-4 text-[10px] text-slate-600 lg:px-8">
-        <span>RDS Supabase For Platforms · Resource Portal</span>
-        <span className="mono">self-service · no cloud credentials</span>
-      </footer>
+        {navItems.length ? (
+          <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
+            {navItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={item.onClick}
+                className={cx(
+                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors",
+                  item.active
+                    ? "bg-cyan/10 font-medium text-cyan-500"
+                    : "text-slate-400 hover:bg-overlay/[0.04] hover:text-slate-200",
+                )}
+              >
+                <span className={item.active ? "text-cyan-400" : "text-slate-500"}>{item.icon}</span>
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        ) : (
+          <div className="flex-1" />
+        )}
+        <div className="border-t border-edge px-4 py-3">
+          <UserMenu compact />
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 border-b border-edge bg-surface/90 backdrop-blur-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-7">
+            <div className="flex items-center gap-3">
+              <div className="lg:hidden">
+                <PoolMark />
+              </div>
+              <div>
+                {eyebrow ? <div className="label-eyebrow">{eyebrow}</div> : null}
+                <div className="display-title text-lg font-semibold text-slate-100">{title}</div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {actions}
+              <div className="lg:hidden">
+                <UserMenu />
+              </div>
+            </div>
+          </div>
+          {navItems.length ? (
+            <nav className="flex gap-1 overflow-x-auto border-t border-edge px-3 py-2 lg:hidden">
+              {navItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={item.onClick}
+                  className={cx(
+                    "flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px]",
+                    item.active ? "bg-cyan/10 text-cyan-500" : "text-slate-400",
+                  )}
+                >
+                  <span className={item.active ? "text-cyan-400" : "text-slate-500"}>{item.icon}</span>
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          ) : null}
+        </header>
+        <main className="min-w-0 flex-1 px-4 py-5 lg:px-7 lg:py-6">{children}</main>
+        <footer className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 text-[10px] text-slate-600 lg:px-7">
+          <span>RDS Supabase For Platforms · Resource Portal</span>
+          <span className="mono">self-service · no cloud credentials</span>
+        </footer>
+      </div>
     </div>
   );
 }
