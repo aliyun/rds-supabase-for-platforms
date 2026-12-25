@@ -4,7 +4,13 @@
 
 RDS Supabase For Platforms 是一个面向 RDS Supabase 的冷热资源池控制面：后台提前预热并冻结 Supabase 实例形成冷池，应用申请时从冷池快速分配并唤醒，减少现建实例的等待。支持单租户独享 PG、多租共享 PG、多地域、容量水位、任务审计和成本查看。
 
-![管理台 Mock 总览](docs/images/dashboard-mock.png)
+管理台 Mock 总览（完整版 `full` 模式）：
+
+![管理台 Mock 总览（完整版 full）](docs/images/dashboard-mock.png)
+
+管理台 Mock 总览（简洁版 `lite` 模式）：
+
+![管理台 Mock 总览（简洁版 lite）](docs/images/dashboard-mock-lite.png)
 
 > **项目状态：实验性项目。** 本项目用于验证资源池化交付方式，不提供生产级 SLA。用于生产前请自行完成容量、安全、权限和故障演练。
 >

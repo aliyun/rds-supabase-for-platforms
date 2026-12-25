@@ -4,7 +4,13 @@
 
 RDS Supabase For Platforms is an experimental control plane for pre-warming Supabase instances into a cold pool and allocating them on demand. Instances are created in the background, frozen in the pool and woken up when an application requests one, avoiding the wait of creating an instance from scratch.
 
-![Admin console in mock mode](docs/images/dashboard-mock.png)
+Admin console in mock mode (`full`):
+
+![Admin console in mock mode (full)](docs/images/dashboard-mock.png)
+
+Admin console in mock mode (`lite`):
+
+![Admin console in mock mode (lite)](docs/images/dashboard-mock-lite.png)
 
 > **Experimental.** This project is not production-ready and provides no SLA.
 >
