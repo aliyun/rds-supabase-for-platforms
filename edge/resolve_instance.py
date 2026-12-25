@@ -214,7 +214,6 @@ def main():
         "cn-hangzhou",
         "cn-shanghai",
         "cn-shenzhen",
-        "cn-guangzhou",
         "cn-wulanchabu",
     }
     rdsai_endpoint = os.environ.get("RDSAI_ENDPOINT") or (

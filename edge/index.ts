@@ -19,10 +19,11 @@ const SITE_MAX_PER_APPLICATION_DEFAULT = 5;
 const SITE_POSTGREST_BASE_SCHEMAS = ["public", "storage", "graphql_public"];
 const SITE_FUNCTION_CODE_BUCKET = "edge-function-code-inner";
 const PORTAL_MODES = ["sites", "apps"] as const;
+const UI_MODES = ["full", "lite"] as const;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Session-Id, MCP-Protocol-Version",
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
   "Content-Type": "application/json",
 };
@@ -163,6 +164,12 @@ async function verifyJwt(token: string): Promise<Record<string, any> | null> {
   }
 }
 
+function resolveUiMode(row: any): "full" | "lite" {
+  if (UI_MODES.includes(row?.ui_mode)) return row.ui_mode;
+  if (row?.role === "admin") return "full";
+  return row?.portal_mode === "sites" ? "lite" : "full";
+}
+
 function publicUser(row: any) {
   return {
     id: row.id,
@@ -173,6 +180,7 @@ function publicUser(row: any) {
     portal_mode: PORTAL_MODES.includes(row.portal_mode) ? row.portal_mode : (row.role === "admin" ? "apps" : "sites"),
     allocation_mode: row.allocation_mode || "per_app",
     instance_quota: Number(row.instance_quota || 0),
+    ui_mode: resolveUiMode(row),
     created_at: row.created_at,
     last_login_at: row.last_login_at,
   };
@@ -206,7 +214,7 @@ async function authenticate(req: Request): Promise<{ user: any; scopes: string[]
     const hash = await sha256(token);
     const rows = await sql`
       select t.id, t.user_id, t.scopes, t.expires_at, t.revoked_at,
-             u.id, u.username, u.display_name, u.role, u.enabled, u.portal_mode, u.allocation_mode, u.instance_quota, u.token_version, u.created_at, u.last_login_at
+             u.id, u.username, u.display_name, u.role, u.enabled, u.portal_mode, u.allocation_mode, u.instance_quota, u.ui_mode, u.token_version, u.created_at, u.last_login_at
       from platform_tokens t
       join platform_users u on u.id = t.user_id
       where t.prefix = ${prefix} and t.token_hash = ${hash}
@@ -1724,8 +1732,13 @@ async function hmacSha1Base64(secret: string, value: string): Promise<string> {
 }
 
 function rdsaiEndpoint(region: string): string {
-  const central = new Set(["cn-beijing", "cn-hangzhou", "cn-shanghai", "cn-shenzhen", "cn-guangzhou", "cn-wulanchabu", "cn-zhangjiakou"]);
+  const central = new Set(["cn-beijing", "cn-hangzhou", "cn-shanghai", "cn-shenzhen", "cn-wulanchabu", "cn-zhangjiakou"]);
   return central.has(region) ? "rdsai.aliyuncs.com" : `rdsai.${region}.aliyuncs.com`;
+}
+
+function vpcEndpoint(region: string): string {
+  const central = new Set(["cn-beijing", "cn-hangzhou", "cn-shanghai", "cn-shenzhen", "cn-wulanchabu", "cn-zhangjiakou"]);
+  return central.has(region) ? "vpc.aliyuncs.com" : `vpc.${region}.aliyuncs.com`;
 }
 
 class CloudApiError extends Error {
@@ -1827,7 +1840,7 @@ class RealAdapter {
   }
 
   vpc(action: string, body: Record<string, any> = {}) {
-    return this.rpc("vpc.aliyuncs.com", action, "2016-04-28", body);
+    return this.rpc(vpcEndpoint(this.region), action, "2016-04-28", body);
   }
 
   async listVpcs() {
@@ -2661,6 +2674,7 @@ const BASE_SCHEMA_STATEMENTS = [
       portal_mode varchar(16) not null default 'sites',
       allocation_mode varchar(16) not null default 'per_app',
       instance_quota integer not null default 0,
+      ui_mode varchar(16),
       token_version integer not null default 0,
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now(),
@@ -2895,6 +2909,7 @@ async function ensureApplicationSchema() {
   await sql`alter table platform_users add column if not exists portal_mode varchar(16)`;
   await sql`alter table platform_users add column if not exists allocation_mode varchar(16) not null default 'per_app'`;
   await sql`alter table platform_users add column if not exists instance_quota integer not null default 0`;
+  await sql`alter table platform_users add column if not exists ui_mode varchar(16)`;
   await sql`alter table pool_instances add column if not exists space_id varchar(40)`;
   await sql`create index if not exists ix_pool_instances_space_id on pool_instances (space_id)`;
   await sql`alter table applications add column if not exists space_id varchar(40)`;
@@ -5988,6 +6003,362 @@ async function drainWorker(maxMs = 20000) {
 }
 
 
+// ===================== Remote MCP（JSON-RPC / Streamable HTTP，无状态） =====================
+// 多数工具直接复用现有 REST handler（零逻辑重复）；run_site_sql / deploy_site_function
+// 由服务端代执行，service key 不下发到客户端。鉴权强制 PAT（pctl_）。
+const MCP_PROTOCOL_VERSION = "2025-06-18";
+const MCP_SERVER_INFO = { name: "rds-supabase-sites", version: "0.1.8-lite" };
+const MCP_INSTRUCTIONS = [
+  "这是 RDS Supabase 站点发布平台的 MCP。把本地做好的应用发布为线上站点的标准流程：",
+  "1) whoami：确认 portal_mode=sites 与站点额度。",
+  "2) list_sites / get_site_status：先看已有站点。create_site(name, description) 创建；若重名返回 409，先询问用户是复用已有站点还是换一个名字，不要直接覆盖。",
+  "3) 创建后轮询 get_site_status，直到 pending_deploy 或 active（provisioning 表示资源准备中，需等待）。",
+  "4) get_site_context(site_id)：取 supabase_url、anon_key、schema_name、storage_bucket、storage_prefix、function_slug、访问 url。不会返回 service key。",
+  "5) run_site_sql(site_id, sql) 建表并配置 RLS。硬性要求：所有业务表必须建在站点独立 schema（schema_name）下，禁止 public；建表后必须 enable row level security 并为 anon/authenticated 建策略；禁止读写其他站点 schema；SQL 不要写事务控制(commit/begin/rollback)或角色切换；前端用 anon_key 且 createClient(url, anonKey, { db: { schema } })。",
+  "6) deploy_site_function(site_id, files, entrypoint)：上传 Deno TS 源码，slug 固定为站点 function_slug（不可自传）；源码不得写入任何密钥，访问数据库用函数内置/服务端密钥并限定本站点 schema；对外公开站点默认 verify_jwt=false。",
+  "7) report_deployed(site_id)：上报完成，站点在门户显示为可用 URL。",
+  "其他：对象存储使用 storage_bucket，对象路径以 storage_prefix 开头；额度用尽时用 request_expansion 提交扩容申请并告知需管理员审批；停用/启用/删除站点前先经用户确认。MCP 已在服务端代执行建表与部署，无需本地安装 poolctl 或 Skill。",
+].join("\n");
+
+const MCP_SQL_FORBIDDEN = /\b(commit|rollback|begin|abort|end|start\s+transaction|savepoint|release)\b|\b(set|reset)\s+(local\s+|session\s+)?role\b|\bset\s+session\s+authorization\b|\bcopy\b[\s\S]*\bprogram\b/i;
+
+const MCP_TOOLS = [
+  {
+    name: "whoami",
+    description: "查看当前账号、门户模式与站点额度（已用/上限/剩余）。部署前先用它确认 portal_mode=sites。",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_sites",
+    description: "列出当前账号的所有站点（名称/描述/状态/URL）与额度。",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_site_status",
+    description: "查询单个站点状态。provisioning=资源准备中（需轮询等待），pending_deploy=待部署，active=可用，disabled=已停用，failed=异常。",
+    inputSchema: { type: "object", properties: { site_id: { type: "string" } }, required: ["site_id"], additionalProperties: false },
+  },
+  {
+    name: "create_site",
+    description: "创建站点并自动准备资源。重名返回 409：请改用 get_site_context 复用同名站点，或更换名称。创建后轮询 get_site_status 直到 pending_deploy/active。",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", description: "站点名称，创建后不可改" }, description: { type: "string" } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_site_context",
+    description: "获取站点部署上下文：supabase_url、anon_key、schema_name、storage_bucket/prefix、function_slug、访问 URL。前端代码用 anon_key 并显式指定 schema；service key 不会下发。",
+    inputSchema: { type: "object", properties: { site_id: { type: "string" } }, required: ["site_id"], additionalProperties: false },
+  },
+  {
+    name: "run_site_sql",
+    description:
+      "在站点独立 Schema 内执行 SQL（建表/索引/RLS 策略/授权/查询）。硬规范：所有业务表必须建在本 schema，禁止 public；建表后必须 enable row level security 并为 anon/authenticated 建策略；禁止读写其他站点 schema。禁止事务控制语句(commit/begin/rollback)与角色切换(set/reset role)，平台自动包裹事务。",
+    inputSchema: {
+      type: "object",
+      properties: { site_id: { type: "string" }, sql: { type: "string", description: "一条或多条 DDL/DML，不含事务控制" } },
+      required: ["site_id", "sql"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "deploy_site_function",
+    description:
+      "部署站点的 Edge Function（Deno TS 源码）。slug 固定为站点 function_slug，无需也不允许自传。函数内访问数据库用内置环境变量/服务端密钥，并限定本站点 schema；源码不要写入任何密钥。公开站点默认 verify_jwt=false。部署后调用 report_deployed。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        site_id: { type: "string" },
+        files: {
+          type: "array",
+          items: { type: "object", properties: { name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"], additionalProperties: false },
+          description: "源码文件列表，入口默认 index.ts",
+        },
+        entrypoint: { type: "string", description: "入口文件名，默认 index.ts" },
+      },
+      required: ["site_id", "files"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "report_deployed",
+    description: "上报站点函数部署完成，站点状态变为 active，门户显示可访问 URL。",
+    inputSchema: { type: "object", properties: { site_id: { type: "string" } }, required: ["site_id"], additionalProperties: false },
+  },
+  {
+    name: "enable_site",
+    description: "启用已停用站点（需有函数快照）。",
+    inputSchema: { type: "object", properties: { site_id: { type: "string" } }, required: ["site_id"], additionalProperties: false },
+  },
+  {
+    name: "disable_site",
+    description: "停用可用站点，停用后 URL 不可访问，数据保留。",
+    inputSchema: { type: "object", properties: { site_id: { type: "string" } }, required: ["site_id"], additionalProperties: false },
+  },
+  {
+    name: "delete_site",
+    description: "删除站点（异步），同时删除其数据与文件，不可恢复。",
+    inputSchema: { type: "object", properties: { site_id: { type: "string" } }, required: ["site_id"], additionalProperties: false },
+  },
+  {
+    name: "request_expansion",
+    description: "站点额度用尽时提交扩容申请，由管理员审批。",
+    inputSchema: {
+      type: "object",
+      properties: { requested_instances: { type: "integer", minimum: 1 }, message: { type: "string" } },
+      required: ["requested_instances"],
+      additionalProperties: false,
+    },
+  },
+];
+
+function mcpRpcResult(id: unknown, result: unknown) {
+  return json({ jsonrpc: "2.0", id: id ?? null, result });
+}
+function mcpRpcError(id: unknown, code: number, message: string, status = 200) {
+  return json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } }, status);
+}
+
+async function mcpSiteRow(userId: string, siteId: string) {
+  const rows = await sql`
+    select s.*, i.id as instance_id, i.status as instance_status, i.detail as instance_detail,
+           i.region_id, i.mode, i.supabase_instance_id, i.pool_id
+    from sites s
+    join applications a on a.id = s.application_id
+    left join lateral (
+      select id, status, detail, region_id, mode, supabase_instance_id, pool_id
+      from pool_instances
+      where bound_app_id = a.id and is_deleted = false
+      order by created_at desc limit 1
+    ) i on true
+    where s.id = ${siteId} and s.owner_user_id = ${userId} and s.deleted_at is null
+    limit 1
+  `;
+  return rows[0] || null;
+}
+
+async function mcpProxy(pat: string, method: string, restPath: string, body?: unknown) {
+  const req = new Request(`https://mcp.internal/functions/v1/pool-api${restPath}`, {
+    method,
+    headers: { Authorization: `Bearer ${pat}`, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const res = await handler(req);
+  const text = await res.text();
+  let detail = text;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.detail === "string") detail = parsed.detail;
+  } catch {
+    // 保留原始文本
+  }
+  return { ok: res.status >= 200 && res.status < 300, status: res.status, text, detail };
+}
+
+function mcpText(value: unknown, isError = false) {
+  return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }], isError };
+}
+
+async function mcpEnsureSqlRole(ctx: { base: string; service_key: string }, schema: string) {
+  const role = `mcp_${schema}`;
+  if (!/^[a-z][a-z0-9_]{1,62}$/.test(role)) throw new Error("站点 Schema 名称不合法");
+  const qi = sqlIdentifier(schema);
+  const ri = sqlIdentifier(role);
+  await siteSql(ctx.base, ctx.service_key, `do $$ begin if not exists (select 1 from pg_roles where rolname = ${sqlLiteral(role)}) then create role ${ri} nologin; end if; end $$`);
+  await siteSql(ctx.base, ctx.service_key, `grant usage, create on schema ${qi} to ${ri}`);
+  await siteSql(ctx.base, ctx.service_key, `revoke all on schema public from ${ri}`);
+  await siteSql(ctx.base, ctx.service_key, `alter default privileges for role ${ri} in schema ${qi} grant all on tables to anon, authenticated, service_role`);
+  await siteSql(ctx.base, ctx.service_key, `alter default privileges for role ${ri} in schema ${qi} grant all on sequences to anon, authenticated, service_role`);
+  return role;
+}
+
+async function mcpCallTool(ctx: { user: any; scopes: string[] | null }, pat: string, name: string, args: any) {
+  const userId = ctx.user.id;
+  const proxy = async (method: string, restPath: string, body?: unknown) => {
+    const res = await mcpProxy(pat, method, restPath, body);
+    return res.ok ? mcpText(res.text) : mcpText(res.detail || `HTTP ${res.status}`, true);
+  };
+  switch (name) {
+    case "whoami":
+      return proxy("GET", "/api/v1/portal/overview");
+    case "list_sites":
+      return proxy("GET", "/api/v1/portal/sites");
+    case "get_site_status":
+      return proxy("GET", `/api/v1/portal/sites/${encodeURIComponent(args.site_id)}`);
+    case "create_site":
+      return proxy("POST", "/api/v1/portal/sites", { name: args.name, description: args.description || "" });
+    case "report_deployed":
+      return proxy("POST", `/api/v1/portal/sites/${encodeURIComponent(args.site_id)}/report-deployed`);
+    case "enable_site":
+      return proxy("POST", `/api/v1/portal/sites/${encodeURIComponent(args.site_id)}/enable`);
+    case "disable_site":
+      return proxy("POST", `/api/v1/portal/sites/${encodeURIComponent(args.site_id)}/disable`);
+    case "delete_site":
+      return proxy("DELETE", `/api/v1/portal/sites/${encodeURIComponent(args.site_id)}`);
+    case "request_expansion":
+      return proxy("POST", "/api/v1/portal/space/expansion-requests", {
+        requested_instances: args.requested_instances,
+        message: args.message || "",
+      });
+    case "get_site_context": {
+      const row = await mcpSiteRow(userId, args.site_id);
+      if (!row) return mcpText("站点不存在或不属于当前账号", true);
+      if (row.status === "provisioning") return mcpText("站点资源正在准备中，请轮询 get_site_status 后重试", true);
+      if (!row.supabase_instance_id) return mcpText("站点资源尚未创建完成", true);
+      const adapter = cloudAdapter(parseObject(row.instance_detail).cloud_mode || CLOUD_MODE, row.region_id);
+      const siteCtx = await siteInstanceContext(row, adapter);
+      const base = String(row.public_url || siteCtx.base).replace(/\/+$/, "");
+      return mcpText({
+        site_id: row.id,
+        name: row.name,
+        status: row.status,
+        url: base && row.function_slug ? `${base}/functions/v1/${row.function_slug}` : "",
+        supabase_url: siteCtx.base,
+        anon_key: siteCtx.anon_key,
+        schema_name: row.schema_name,
+        storage_bucket: row.storage_bucket,
+        storage_prefix: row.storage_prefix || "",
+        function_slug: row.function_slug,
+      });
+    }
+    case "run_site_sql": {
+      const row = await mcpSiteRow(userId, args.site_id);
+      if (!row) return mcpText("站点不存在或不属于当前账号", true);
+      if (row.status === "provisioning") return mcpText("站点资源正在准备中，请稍后重试", true);
+      if (row.status === "disabled") return mcpText("站点已停用，请先 enable_site", true);
+      if (!row.supabase_instance_id) return mcpText("站点资源尚未创建完成", true);
+      const userSql = String(args.sql || "").trim();
+      if (!userSql) return mcpText("sql 不能为空", true);
+      if (MCP_SQL_FORBIDDEN.test(userSql)) {
+        return mcpText("SQL 含被禁止的语句：事务控制(commit/begin/rollback/savepoint)、角色切换(set/reset role/set session authorization)或 copy program。平台会自动包裹事务，请直接写 DDL/DML。", true);
+      }
+      const schema = String(row.schema_name || "");
+      if (!/^[a-z][a-z0-9_]{1,62}$/.test(schema)) return mcpText("站点 Schema 名称不合法", true);
+      const adapter = cloudAdapter(parseObject(row.instance_detail).cloud_mode || CLOUD_MODE, row.region_id);
+      const siteCtx = await siteInstanceContext(row, adapter);
+      const role = await mcpEnsureSqlRole(siteCtx, schema);
+      const wrapped = `begin; set local role ${sqlIdentifier(role)}; set local search_path = ${sqlIdentifier(schema)}; ${userSql.replace(/;\s*$/, "")}; commit`;
+      const result = await siteSql(siteCtx.base, siteCtx.service_key, wrapped);
+      await writeAuditEvent(row.instance_id, "mcp_run_sql", `MCP 执行站点 SQL ${row.name}`, {
+        site_id: row.id, schema, user: ctx.user.username,
+      });
+      return mcpText({ schema, rows: result });
+    }
+    case "deploy_site_function": {
+      const row = await mcpSiteRow(userId, args.site_id);
+      if (!row) return mcpText("站点不存在或不属于当前账号", true);
+      if (!["pending_deploy", "active"].includes(row.status)) return mcpText(`站点当前状态 ${row.status}，暂不可部署`, true);
+      if (!row.supabase_instance_id) return mcpText("站点资源尚未创建完成", true);
+      const files = Array.isArray(args.files) ? args.files : [];
+      if (!files.length) return mcpText("files 不能为空", true);
+      const names = files.map((f: any) => String(f.name));
+      const entrypoint = String(args.entrypoint || (names.includes("index.ts") ? "index.ts" : names[0]));
+      if (!names.includes(entrypoint)) return mcpText(`入口文件 ${entrypoint} 不在 files 中`, true);
+      const adapter = cloudAdapter(parseObject(row.instance_detail).cloud_mode || CLOUD_MODE, row.region_id);
+      const siteCtx = await siteInstanceContext(row, adapter);
+      const boundary = "----mcp" + crypto.randomUUID().replace(/-/g, "");
+      const chunks: Uint8Array[] = [];
+      const enc = new TextEncoder();
+      chunks.push(enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="metadata"\r\n\r\n${JSON.stringify({ verify_jwt: false, entrypoint_path: entrypoint })}\r\n`));
+      for (const f of files) {
+        chunks.push(enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${String(f.name)}"\r\nContent-Type: text/plain\r\n\r\n`));
+        chunks.push(enc.encode(String(f.content)));
+        chunks.push(enc.encode("\r\n"));
+      }
+      chunks.push(enc.encode(`--${boundary}--\r\n`));
+      let total = 0;
+      for (const c of chunks) total += c.length;
+      const body = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) { body.set(c, offset); offset += c.length; }
+      const slug = encodeURIComponent(row.function_slug);
+      const deploy = await siteFetch(siteCtx.base, siteCtx.service_key, "POST", `/functions/v1/manage/deploy?slug=${slug}`, {
+        rawBody: body,
+        contentType: `multipart/form-data; boundary=${boundary}`,
+        timeout: 240000,
+      });
+      if (deploy.status < 200 || deploy.status >= 300) {
+        return mcpText(`函数部署失败（HTTP ${deploy.status}）：${deploy.text.slice(0, 300)}`, true);
+      }
+      const patched = await siteFetch(siteCtx.base, siteCtx.service_key, "PATCH", `/functions/v1/manage/${slug}`, {
+        payload: { verify_jwt: false },
+      });
+      if (patched.status < 200 || patched.status >= 300) {
+        return mcpText(`函数配置更新失败（HTTP ${patched.status}）：${patched.text.slice(0, 200)}`, true);
+      }
+      try {
+        await siteCaptureFunctionSnapshot(row, adapter, row, ctx.user.username);
+      } catch {
+        // 快照失败不阻塞部署（仅影响停用后启用恢复）
+      }
+      await writeAuditEvent(row.instance_id, "mcp_deploy_function", `MCP 部署站点函数 ${row.name}`, {
+        site_id: row.id, function_slug: row.function_slug, user: ctx.user.username,
+      });
+      const base = String(row.public_url || siteCtx.base).replace(/\/+$/, "");
+      return mcpText({
+        function_slug: row.function_slug,
+        url: `${base}/functions/v1/${row.function_slug}`,
+        verify_jwt: false,
+        status: "deployed",
+        next: "调用 report_deployed 使站点在门户显示为可用",
+      });
+    }
+    default:
+      return mcpText(`未知工具：${name}`, true);
+  }
+}
+
+async function handleMcp(req: Request): Promise<Response> {
+  if (req.method === "GET") return error("MCP 端点仅支持 POST（Streamable HTTP，无状态）", 405);
+  if (req.method === "DELETE") return json({ ok: true });
+  if (req.method !== "POST") return error("方法不允许", 405);
+  const authorization = req.headers.get("authorization") || "";
+  const pat = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
+  const ctx = await authenticate(req);
+  if (!ctx || ctx.scopes === null) {
+    return mcpRpcError(null, -32001, "需要 API Token（pctl_）鉴权，请在 mcp.json 的 headers.Authorization 配置 Bearer Token", 401);
+  }
+  let payload: any;
+  try {
+    payload = await req.json();
+  } catch {
+    return mcpRpcError(null, -32700, "请求体不是合法 JSON");
+  }
+  const messages = Array.isArray(payload) ? payload : [payload];
+  const responses: any[] = [];
+  for (const msg of messages) {
+    const id = msg?.id;
+    const method = msg?.method;
+    if (id === undefined || id === null) {
+      // 通知（如 notifications/initialized）无需响应
+      continue;
+    }
+    if (method === "initialize") {
+      responses.push({ jsonrpc: "2.0", id, result: { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: MCP_SERVER_INFO, instructions: MCP_INSTRUCTIONS } });
+    } else if (method === "ping") {
+      responses.push({ jsonrpc: "2.0", id, result: {} });
+    } else if (method === "tools/list") {
+      responses.push({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
+    } else if (method === "tools/call") {
+      const name = msg?.params?.name;
+      const args = msg?.params?.arguments || {};
+      try {
+        const result = await mcpCallTool(ctx, pat, name, args);
+        responses.push({ jsonrpc: "2.0", id, result });
+      } catch (err) {
+        responses.push({ jsonrpc: "2.0", id, result: mcpText(err instanceof Error ? err.message : String(err), true) });
+      }
+    } else {
+      responses.push({ jsonrpc: "2.0", id, error: { code: -32601, message: `不支持的方法：${method}` } });
+    }
+  }
+  if (!responses.length) return new Response(null, { status: 202, headers: CORS });
+  return json(Array.isArray(payload) ? responses : responses[0]);
+}
+
 async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   const url = new URL(req.url);
@@ -6013,6 +6384,10 @@ async function handler(req: Request): Promise<Response> {
         database_driver: "postgresql",
         users: rows[0].users,
       });
+    }
+
+    if (path === "/mcp" || path === "/api/mcp") {
+      return await handleMcp(req);
     }
 
     if (path === "/api/stream" && method === "GET") {
@@ -6092,6 +6467,21 @@ async function handler(req: Request): Promise<Response> {
     if (path === "/api/auth/me" && method === "GET") {
       const ctx = await authenticate(req);
       return ctx ? json(ctx.user) : error("请先登录", 401);
+    }
+
+    if (path === "/api/auth/ui-mode" && method === "PATCH") {
+      const ctx = await authenticate(req);
+      if (!ctx) return error("请先登录", 401);
+      if (ctx.scopes !== null) return error("界面模式仅支持当前登录会话切换", 403);
+      const body = await req.json().catch(() => ({}));
+      const mode = String(body.ui_mode || "");
+      if (!UI_MODES.includes(mode)) return error("ui_mode 仅支持 full 或 lite", 400);
+      const updated = await sql`
+        update platform_users set ui_mode = ${mode}, updated_at = now()
+        where id = ${ctx.user.id}
+        returning *
+      `;
+      return json({ user: publicUser(updated[0]) });
     }
 
     if (path === "/api/auth/password" && method === "POST") {
@@ -8203,7 +8593,7 @@ async function handler(req: Request): Promise<Response> {
       if (!(await requireAdmin(req))) return error("需要管理员权限", 403);
       const rows = await sql`
         select u.id, u.username, u.display_name, u.role, u.enabled, u.portal_mode,
-               u.allocation_mode, u.instance_quota, u.created_at, u.last_login_at,
+               u.allocation_mode, u.instance_quota, u.ui_mode, u.created_at, u.last_login_at,
                s.id as space_id, s.name as space_name, s.max_instances as space_max_instances,
                (select count(*)::int from pool_instances i where i.owner_user_id = u.id and i.is_deleted = false) as used_instances,
                (select count(*)::int from applications a where a.owner_user_id = u.id and a.deleted_at is null and a.kind = 'app') as application_count,
@@ -8257,7 +8647,7 @@ async function handler(req: Request): Promise<Response> {
             (id, username, display_name, password_hash, role, enabled, portal_mode, allocation_mode, instance_quota, token_version, created_at, updated_at)
           values (${userId}, ${username}, ${body.display_name || username}, ${await hashPassword(String(body.password))},
                   ${role}, true, ${portalMode}, ${allocationMode}, ${quotaValue}, 0, now(), now())
-          returning id, username, display_name, role, enabled, portal_mode, allocation_mode, instance_quota, created_at, last_login_at
+          returning id, username, display_name, role, enabled, portal_mode, allocation_mode, instance_quota, ui_mode, created_at, last_login_at
         `;
         if (allocationMode === "per_space") {
           const spaceId = randomId();
@@ -8319,7 +8709,7 @@ async function handler(req: Request): Promise<Response> {
             token_version = ${body.password || body.role !== undefined || body.enabled !== undefined || body.allocation_mode !== undefined || nextPortalMode !== (target.portal_mode || "sites") ? Number(target.token_version || 0) + 1 : Number(target.token_version || 0)},
             updated_at = now()
           where id = ${id}
-          returning id, username, display_name, role, enabled, portal_mode, allocation_mode, instance_quota, created_at, last_login_at
+          returning id, username, display_name, role, enabled, portal_mode, allocation_mode, instance_quota, ui_mode, created_at, last_login_at
         `;
         if (nextMode === "per_space") {
           const usedRows = await tx`select count(*)::int as total from pool_instances where owner_user_id = ${id} and is_deleted = false`;

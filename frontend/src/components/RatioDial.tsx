@@ -2,7 +2,7 @@ export function RatioDial({
   ratio,
   size = 132,
   label = "ACTIVE RATIO",
-  accent = "#22d3ee",
+  accent = "#1677ff",
 }: {
   ratio: number;
   size?: number;
@@ -46,7 +46,7 @@ export function RatioDial({
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <div className="label-eyebrow text-[8px]">{label}</div>
-        <div className="display-title text-2xl font-semibold text-white">{(ratio * 100).toFixed(0)}%</div>
+        <div className="display-title text-2xl font-semibold text-slate-100">{(ratio * 100).toFixed(0)}%</div>
         <div className="text-[10px] text-slate-500">当前生效值</div>
       </div>
     </div>

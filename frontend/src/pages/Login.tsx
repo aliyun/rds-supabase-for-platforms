@@ -32,7 +32,7 @@ export function LoginPage() {
     <AuthShell
       eyebrow="PLATFORM ACCESS"
       title="登录 RDS Supabase For Platforms"
-      description="管理员管理地域、资源池与账号；使用者进入独立门户申请和使用 Supabase 实例。"
+      description="管理员分配额度、查看全局；使用者登录后发布和管理自己的站点。"
     >
       <form onSubmit={(event) => void submit(event)} className="space-y-4">
         <Field label="用户名">
@@ -217,39 +217,39 @@ function AuthShell({
 }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_20%,rgba(34,211,238,.10),transparent_35%),radial-gradient(circle_at_82%_75%,rgba(129,140,248,.10),transparent_38%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_20%,rgba(22,119,255,.06),transparent_35%),radial-gradient(circle_at_82%_75%,rgba(114,46,209,.05),transparent_38%)]" />
       <div className="pointer-events-none absolute inset-0 opacity-[0.18] [background-image:linear-gradient(rgba(148,163,184,.15)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,.15)_1px,transparent_1px)] [background-size:48px_48px]" />
-      <div className="relative grid w-full max-w-5xl overflow-hidden rounded-2xl border border-edge bg-ink-900/85 shadow-[0_40px_160px_rgba(0,0,0,.65)] backdrop-blur-xl lg:grid-cols-[1.05fr_.95fr]">
-        <div className="hidden flex-col justify-between border-r border-edge bg-white/[0.015] p-10 lg:flex">
+      <div className="relative grid w-full max-w-5xl overflow-hidden rounded-2xl border border-edge bg-ink-900/85 shadow-[0_12px_48px_rgba(0,0,0,.12)] backdrop-blur-xl lg:grid-cols-[1.05fr_.95fr]">
+        <div className="hidden flex-col justify-between border-r border-edge bg-overlay/[0.015] p-10 lg:flex">
           <div>
             <div className="flex items-center gap-3">
               <PoolMark />
               <div>
-                <div className="display-title text-lg font-semibold tracking-wide text-white">RDS Supabase</div>
+                <div className="display-title text-lg font-semibold tracking-wide text-slate-100">RDS Supabase</div>
                 <div className="text-[10px] uppercase tracking-[0.24em] text-slate-500">For Platforms</div>
               </div>
             </div>
             <div className="mt-12">
-              <div className="label-eyebrow">COLD / HOT POOL</div>
-              <h2 className="display-title mt-3 text-3xl font-semibold leading-tight text-white">
-                一份资源，
+              <div className="label-eyebrow">AI 应用发布平台</div>
+              <h2 className="display-title mt-3 text-3xl font-semibold leading-tight text-slate-100">
+                做完就能发布，
                 <br />
-                两套角色边界。
+                链接即分享。
               </h2>
               <p className="mt-4 max-w-sm text-xs leading-6 text-slate-400">
-                管理员持有阿里云资源控制权限；使用者不接触云账号，只通过平台门户申请和归还实例。删除操作始终只属于管理员。
+                把 AI 做出来的小工具、看板、表单快速发布出去，拿到可分享的链接；管理员统一分配额度、查看全局，资源与安全由平台托管。
               </p>
             </div>
           </div>
           <div className="grid gap-3">
             {[
-              { icon: ShieldCheck, title: "管理员", detail: "地域、资源池、账号与实例生命周期" },
-              { icon: KeyRound, title: "使用者", detail: "按地域自助申请、连接与归还" },
-              { icon: LockKeyhole, title: "权限边界", detail: "使用者无删除权限，也看不到云凭证" },
+              { icon: ShieldCheck, title: "管理员", detail: "分配额度、查看全局、统一管理站点" },
+              { icon: KeyRound, title: "使用者", detail: "一键发布自己的站点，随时查看与管理" },
+              { icon: LockKeyhole, title: "安全隔离", detail: "站点之间数据互不影响，凭证由平台保管" },
             ].map((item) => (
               <div
                 key={item.title}
-                className="flex items-start gap-3 rounded-xl border border-edge bg-white/[0.02] px-4 py-3"
+                className="flex items-start gap-3 rounded-xl border border-edge bg-overlay/[0.02] px-4 py-3"
               >
                 <item.icon size={15} className="mt-0.5 text-cyan-400" />
                 <div>
@@ -266,14 +266,14 @@ function AuthShell({
             <div className="flex items-center gap-2.5">
               <PoolMark />
               <div>
-                <div className="display-title text-sm text-white">RDS Supabase</div>
+                <div className="display-title text-sm text-slate-100">RDS Supabase</div>
                 <div className="text-[9px] uppercase tracking-[0.18em] text-slate-500">For Platforms</div>
               </div>
             </div>
             {badge ? <BadgeLike>{badge}</BadgeLike> : null}
           </div>
           <div className="label-eyebrow">{eyebrow}</div>
-          <h1 className="display-title mt-2 text-2xl font-semibold text-white">{title}</h1>
+          <h1 className="display-title mt-2 text-2xl font-semibold text-slate-100">{title}</h1>
           <p className="mt-2 text-xs leading-6 text-slate-500">{description}</p>
           {badge ? (
             <div className="mt-4 hidden lg:block">

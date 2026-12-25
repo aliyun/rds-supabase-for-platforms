@@ -174,7 +174,7 @@ export AUTO_WHITELIST=false
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.7"
+export POOL_UI_RELEASE_TAG="v0.1.8"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<8~32 位，至少含大写/小写/数字/特殊字符中的三类>"
@@ -194,7 +194,7 @@ export DINGTALK_SECRET="SEC..."   # 仅钉钉机器人使用“加签”时需�
 
 ### UI 部署模式
 
-客户部署默认使用 Release 产物，无需安装 Node/npm；前提是对应 GitHub Release 已上传 `pool-ui-v0.1.7.ts` 和 `.sha256`。脚本会下载并校验 SHA256，校验失败会中止。
+客户部署默认使用 Release 产物，无需安装 Node/npm；前提是对应 GitHub Release 已上传 `pool-ui-v0.1.8.ts` 和 `.sha256`。脚本会下载并校验 SHA256，校验失败会中止。
 
 源码开发或发版时使用 `DEPLOY_UI=source`（脚本默认值，需要 Node 20.19+）：
 
@@ -212,19 +212,19 @@ DEPLOY_UI=0 ./edge/bootstrap.sh
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-ui-release.sh v0.1.7
+  ./scripts/build-ui-release.sh v0.1.8
 ```
 
-生成 `edge/.build/release/pool-ui-v0.1.7.ts` 和 `.sha256`，上传到对应 GitHub Release 即可。可用 `POOL_UI_RELEASE_REPO`、`POOL_UI_RELEASE_URL` 覆盖默认下载地址。提供 builder 时会把完整 Skill 包放到 `frontend/public/skills/`，随 `pool-ui` 同源提供；不提供时 UI 仍可正常构建，只是门户不显示下载入口。
+生成 `edge/.build/release/pool-ui-v0.1.8.ts` 和 `.sha256`，上传到对应 GitHub Release 即可。可用 `POOL_UI_RELEASE_REPO`、`POOL_UI_RELEASE_URL` 覆盖默认下载地址。提供 builder 时会把完整 Skill 包放到 `frontend/public/skills/`，随 `pool-ui` 同源提供；不提供时 UI 仍可正常构建，只是门户不显示下载入口。
 
 Agent 部署 Skill 单独打包：
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.7
+  ./scripts/build-skill-release.sh v0.1.8
 ```
 
-生成 `edge/.build/release/pool-supabase-deploy-v0.1.7.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy`（含内置 `poolctl` 与包装脚本）与 `rds-supabase-builder`，不含密钥或实例地址。源码部署使用 `DEPLOY_UI=source` 时，如需门户显示“下载完整包”，同样要设置 `RDS_SUPABASE_BUILDER_ZIP`；未设置时该入口自动隐藏。
+生成 `edge/.build/release/pool-supabase-deploy-v0.1.8.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy`（含内置 `poolctl` 与包装脚本）与 `rds-supabase-builder`，不含密钥或实例地址。源码部署使用 `DEPLOY_UI=source` 时，如需门户显示“下载完整包”，同样要设置 `RDS_SUPABASE_BUILDER_ZIP`；未设置时该入口自动隐藏。
 
 脚本会调用 RdsAi/RDS API 自动解析：
 
@@ -330,19 +330,23 @@ https://<domain>/functions/v1/pool-api
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 ./edge/upgrade.sh
 ```
 
 `upgrade.sh` 会自动读取部署坐标，更新 `pool-api`、`pool-ui`、`pool-notifier`，重挂 worker/watchdog，并执行健康检查。`deploy.sh` 只作为内部部署实现，客户不需要直接调用。
 
-如果只想沿用 `.bootstrap.env` 中保存的 UI 配置，也可以直接执行 `./edge/upgrade.sh`。也可以直接把 `.bootstrap.env` 中的 `POOL_UI_RELEASE_TAG` 改成 `v0.1.7`。UI 配置优先级为：调用方显式传入的 `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > `.bootstrap.env` 中保存的值 > `DEPLOY_UI` 默认 `release`。
+如果只想沿用 `.bootstrap.env` 中保存的 UI 配置，也可以直接执行 `./edge/upgrade.sh`。也可以直接把 `.bootstrap.env` 中的 `POOL_UI_RELEASE_TAG` 改成 `v0.1.8`。UI 配置优先级为：调用方显式传入的 `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > `.bootstrap.env` 中保存的值 > `DEPLOY_UI` 默认 `release`。
 
-v0.1.7 升级说明：
+v0.1.8 升级说明：
 
+- 门户新增用户级界面模式 `full`（完整版深色）与 `lite`（简洁版浅色）：站点使用者默认 `lite`，应用使用者默认 `full`，管理员默认 `full`；用户可在右上角用户菜单自行切换。首次请求会为 `platform_users` 自动增加 `ui_mode` 列；`PATCH /api/auth/ui-mode` 仅支持当前登录 Cookie 会话，不接受 PAT。
+- 合并 sites-lite 能力：浅色主题、简化站点/管理端布局、`/setup` 初始化向导、站点门户「接入 AI 工具」、管理端站点/账号筛选，以及 `pool-api` 的远程 MCP 端点 `/mcp`（PAT Bearer 鉴权）。MCP 提供站点创建、上下文、SQL 执行与函数部署等工具；`run_site_sql` 自动使用站点受限角色并拒绝事务控制/角色切换语句。
+- 修复 `pool-api` 预热默认未启用 Agent Runtime 的问题：统一使用合并默认值的池配置，`agent_runtime_enabled` 缺失时默认启用；首次请求会回填存量池缺失的 `agent_runtime_enabled` / `allow_user_agent_runtime` 配置键。
+- `cn-guangzhou` 的 RdsAi/VPC endpoint 改为地域 endpoint。
 - 站点模式固定使用单租独享池，保存非 `single` 的 `pool_mode` 会被拒绝；此前已分配到共享池的站点资源不会自动迁移，新站点需要目标地域存在已启用的单租独享池。
 - 门户站点/应用页提供 Agent 创建部署入口；`pool-supabase-deploy` 包内置 `poolctl`，可通过 `poolctl site-bootstrap` / `app-bootstrap` 创建或复用资源、等待就绪、获取部署上下文并写出 `0600` 的 `.deploy.env`。升级后请重新从门户下载最新 Skill 包或发布新的同源包。
-- `upgrade.sh` 的 UI 配置优先级为：显式 `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > `.bootstrap.env` 保存值 > 默认值（`release` / `v0.1.7`）。已有 `.bootstrap.env` 保存旧 tag 时，升级需显式传 `POOL_UI_RELEASE_TAG="v0.1.7"` 或更新文件中的值。
+- `upgrade.sh` 的 UI 配置优先级为：显式 `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > `.bootstrap.env` 保存值 > 默认值（`release` / `v0.1.8`）。已有 `.bootstrap.env` 保存旧 tag 时，升级需显式传 `POOL_UI_RELEASE_TAG="v0.1.8"` 或更新文件中的值。
 - 首次请求会自动迁移：新增 `sites`、`site_function_snapshots`，并为 `platform_users` 增加 `portal_mode`、为 `applications` 增加 `kind`。存量有应用资源的用户回填 `portal_mode=apps`，无应用资源的用户回填 `sites`；存量应用 `kind=app`，不做应用/站点迁移。
 - 新用户默认 `sites` + `per_space`；管理员创建或编辑用户时可调整 `portal_mode`。站点模式同时兼容 `per_app`（配额 0 表示不限，额度用完时提示联系管理员）。
 - 升级后管理员需在「设置与预检 → 站点模式默认配置」选择默认地域和每组站点上限；站点模式固定使用单租独享池，站点默认公网访问。应用模式继续按地域的池开放配置使用多租共享池或单租独享池。
@@ -355,7 +359,7 @@ v0.1.7 升级说明：
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -370,7 +374,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 SUPABASE_URL="https://<domain>" \
 SUPABASE_SERVICE_KEY="<service-key>" \
 WORKER_TOKEN="<原 worker token>" \
@@ -385,7 +389,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \

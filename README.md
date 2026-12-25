@@ -64,7 +64,7 @@ flowchart LR
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.7"
+export POOL_UI_RELEASE_TAG="v0.1.8"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<8~32 位，至少包含大写/小写/数字/特殊字符中的三类>"
@@ -80,7 +80,7 @@ export DINGTALK_SECRET="SEC..."   # required only for a signed robot
 ./edge/bootstrap.sh
 ```
 
-> Release 模式需要对应 GitHub Release 已上传 `pool-ui-v0.1.7.ts` 和 `.sha256`。
+> Release 模式需要对应 GitHub Release 已上传 `pool-ui-v0.1.8.ts` 和 `.sha256`。
 > 开发或尚未发布 Release 时，使用源码构建：`DEPLOY_UI=source ./edge/bootstrap.sh`（需要 Node/npm）。
 > 只更新 API：`DEPLOY_UI=0 ./edge/bootstrap.sh`。
 
@@ -125,7 +125,7 @@ export CLOUD_MODE="real"
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 ./edge/upgrade.sh
 ```
 
@@ -135,7 +135,7 @@ POOL_UI_RELEASE_TAG="v0.1.7" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -148,7 +148,7 @@ WORKER_TOKEN="<原 worker token>" \
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -211,10 +211,10 @@ poolctl site-delete "员工问卷" --yes --wait
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.7
+  ./scripts/build-skill-release.sh v0.1.8
 ```
 
-产物为 `pool-supabase-deploy-v0.1.7.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy`（含内置 `poolctl` 与包装脚本）与 `rds-supabase-builder`。UI 构建会把同一个包放到 `frontend/public/skills/`，由 `pool-ui` 同源提供；门户部署弹窗默认以“复制部署指令”为主操作，“下载完整包”作为可选入口。
+产物为 `pool-supabase-deploy-v0.1.8.zip` 和 `.sha256`，zip 内同时包含 `pool-supabase-deploy`（含内置 `poolctl` 与包装脚本）与 `rds-supabase-builder`。UI 构建会把同一个包放到 `frontend/public/skills/`，由 `pool-ui` 同源提供；门户部署弹窗默认以“复制部署指令”为主操作，“下载完整包”作为可选入口。
 
 需要全网访问时可显式使用 `--public`，但仍受池级网络策略控制。冷池和归还时会自动把 Supabase 实例白名单重置为 `127.0.0.1`。Token 只能访问 `/api/v1/portal/*`，不能访问管理端、成本、任务日志或云凭证。详见 [docs/api.md](docs/api.md)。
 

@@ -19,9 +19,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     if (this.state.error) {
       return (
         <div className="flex min-h-screen items-center justify-center px-4 py-10">
-          <div className="w-full max-w-lg rounded-2xl border border-rose/30 bg-ink-900/90 p-6 shadow-[0_40px_160px_rgba(0,0,0,.55)]">
+          <div className="w-full max-w-lg rounded-2xl border border-rose/30 bg-ink-900/90 p-6 shadow-[0_12px_48px_rgba(0,0,0,.12)]">
             <div className="label-eyebrow text-rose">CONSOLE RENDER ERROR</div>
-            <h1 className="display-title mt-2 text-xl font-semibold text-white">控制台渲染失败</h1>
+            <h1 className="display-title mt-2 text-xl font-semibold text-slate-100">控制台渲染失败</h1>
             <p className="mt-2 text-xs leading-6 text-slate-400">
               页面遇到了未预期错误。请先刷新重试；如果问题持续存在，请保留下方错误信息用于排查。
             </p>

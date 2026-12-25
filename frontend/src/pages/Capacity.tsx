@@ -253,7 +253,7 @@ export function CapacityPage() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-xs">
-            <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
+            <thead className="bg-overlay/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-4 py-2.5 font-normal">共享 PG</th>
                 <th className="px-3 py-2.5 font-normal">状态</th>
@@ -275,7 +275,7 @@ export function CapacityPage() {
                       void loadCapacity(pg.pg_instance_id);
                     }}
                     className={cx(
-                      "cursor-pointer border-t border-edge/60 transition-colors hover:bg-white/[0.03]",
+                      "cursor-pointer border-t border-edge/60 transition-colors hover:bg-overlay/[0.03]",
                       selectedId === pg.pg_instance_id && "bg-cyan/[0.05]",
                     )}
                   >
@@ -337,7 +337,7 @@ export function CapacityPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="label-eyebrow">SHARED PG CAPACITY</div>
-                  <div className="display-title mt-1 text-lg text-white">租户容量水位</div>
+                  <div className="display-title mt-1 text-lg text-slate-100">租户容量水位</div>
                   <div className="mono mt-1 text-[10px] text-slate-500">
                     {selected.name || selected.pg_instance_id} · {capacity.db_instance_name}
                   </div>
@@ -393,7 +393,7 @@ export function CapacityPage() {
                 <div>
                   <div className="flex items-end justify-between">
                     <span className="label-eyebrow">ACTIVE RATIO</span>
-                    <span className="display-title text-2xl text-white">{ratio.toFixed(2)}</span>
+                    <span className="display-title text-2xl text-slate-100">{ratio.toFixed(2)}</span>
                   </div>
                   <input
                     type="range"
@@ -405,7 +405,7 @@ export function CapacityPage() {
                       setRatio(Number(event.target.value));
                       setDirty(true);
                     }}
-                    className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/[0.08] accent-cyan-400"
+                    className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-overlay/[0.08] accent-cyan-400"
                   />
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {PRESETS.map((preset) => (
@@ -419,7 +419,7 @@ export function CapacityPage() {
                           "rounded-md border px-2.5 py-1 text-[11px] transition-colors",
                           Math.abs(ratio - preset) < 0.001
                             ? "border-cyan/40 bg-cyan/10 text-cyan-300"
-                            : "border-edge bg-white/[0.02] text-slate-500 hover:text-slate-300",
+                            : "border-edge bg-overlay/[0.02] text-slate-500 hover:text-slate-300",
                         )}
                       >
                         {preset.toFixed(2)}
@@ -440,7 +440,7 @@ export function CapacityPage() {
                     }}
                   />
                 </Field>
-                <div className="rounded-lg border border-edge bg-white/[0.02] p-3 text-[11px]">
+                <div className="rounded-lg border border-edge bg-overlay/[0.02] p-3 text-[11px]">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">调整后有效注册上限</span>
                     <span className="mono text-slate-200">{formatNumber(projected?.maxTotal ?? 0)}</span>
@@ -508,9 +508,9 @@ export function CapacityPage() {
                   <span className="mono">CurrentActiveTenants</span>，指持有连接配额、未被冻结的租户数，不是 Running
                   实例数，也不是实时连接数。普通保温停不会释放连接名额；只有 Force 停或迁移冻结才会让租户从 RDS 活跃中剔除。
                 </p>
-                <div className="flex items-center justify-between rounded-lg border border-edge bg-white/[0.02] px-3 py-2">
+                <div className="flex items-center justify-between rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2">
                   <span className="text-slate-500">当前共享池停实例模式</span>
-                  <span className="rounded border border-edge bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-300">
+                  <span className="rounded border border-edge bg-overlay/[0.03] px-2 py-0.5 text-[10px] text-slate-300">
                     {stopMode === "force" ? "Force 停" : "普通停"}
                   </span>
                 </div>
@@ -546,7 +546,7 @@ function Header({ regionName, onRefresh, loading }: { regionName: string; onRefr
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <div className="label-eyebrow">CAPACITY CONTROL</div>
-        <h1 className="display-title mt-1 text-2xl font-semibold text-white">
+        <h1 className="display-title mt-1 text-2xl font-semibold text-slate-100">
           容量管理
           <span className="ml-2 align-middle text-sm font-normal text-cyan-300">{regionName || "未选择地域"}</span>
         </h1>
@@ -597,7 +597,7 @@ function Metric({ label, value, tone }: { label: string; value: string; tone: "a
     violet: "text-violet",
   }[tone];
   return (
-    <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+    <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
       <div className="text-[10px] text-slate-500">{label}</div>
       <div className={cx("display-title mt-1 text-xl", toneClass)}>{value}</div>
     </div>

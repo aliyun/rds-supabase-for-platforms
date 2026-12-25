@@ -22,7 +22,10 @@ Two authentication modes are supported:
 | Personal access token   | `Authorization: Bearer pctl_...`     | `/api/v1/portal/*` and CLI  |
 
 Admin endpoints require an admin session. Portal endpoints require either a
-portal session or a PAT with the required scope. PAT scopes:
+portal session or a PAT with the required scope. `PATCH /auth/ui-mode` is a
+self-service Cookie-session preference: users may switch their own UI between
+`full` and `lite`; when unset, admins default to `full`, site users default to
+`lite`, and app users default to `full`. PAT scopes:
 
 - `instances:read`
 - `instances:apply`
@@ -41,6 +44,7 @@ portal session or a PAT with the required scope. PAT scopes:
 | POST   | `/auth/login`     | Username/password login; sets HttpOnly cookie     |
 | POST   | `/auth/logout`    | Clear the session cookie                          |
 | GET    | `/auth/me`        | Current session user                              |
+| PATCH  | `/auth/ui-mode`   | Change current user's UI mode (`full` / `lite`; Cookie session only) |
 | POST   | `/auth/password`  | Change the current user's password                |
 
 ## Admin endpoints

@@ -40,7 +40,7 @@ export function GlobalOverviewPage() {
       <div className="flex flex-wrap items-end justify-between gap-4 animate-rise">
         <div>
           <div className="label-eyebrow">MULTI-REGION / GLOBAL VIEW</div>
-          <h1 className="display-title mt-1 text-3xl font-semibold text-white">全局总览</h1>
+          <h1 className="display-title mt-1 text-3xl font-semibold text-slate-100">全局总览</h1>
           <p className="mt-2 max-w-2xl text-xs leading-6 text-slate-400">
             跨地域汇总单租户池与多租共享池的资源水位。切换地域后，其余页面只展示该地域的数据。
           </p>
@@ -121,12 +121,12 @@ export function GlobalOverviewPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <Globe2 size={16} className="text-cyan-400" />
-                      <span className="display-title text-base text-white">{item.name || item.region_id}</span>
+                      <span className="display-title text-base text-slate-100">{item.name || item.region_id}</span>
                       <Badge
                         className={
                           item.enabled
                             ? "border-acid/25 bg-acid/[0.07] text-acid"
-                            : "border-edge bg-white/[0.03] text-slate-500"
+                            : "border-edge bg-overlay/[0.03] text-slate-500"
                         }
                       >
                         {item.enabled ? "启用" : "停用"}
@@ -149,7 +149,7 @@ export function GlobalOverviewPage() {
                     实例 <span className="mono text-slate-200">{item.instance_total}</span>
                   </span>
                   <span>
-                    可用空闲 <span className="mono text-sky-300">{available}</span>
+                    可用空闲 <span className="mono text-sky-500">{available}</span>
                     <span className="text-slate-600"> / {target}</span>
                   </span>
                   <span>
@@ -233,17 +233,17 @@ function GlobalStat({
 }) {
   const tones = {
     cyan: "border-cyan/20 bg-cyan/[0.05] text-cyan-300",
-    sky: "border-sky-400/20 bg-sky-400/[0.05] text-sky-300",
+    sky: "border-sky-400/20 bg-sky-400/[0.05] text-sky-500",
     violet: "border-violet/20 bg-violet/[0.05] text-violet",
     rose: "border-rose/20 bg-rose/[0.05] text-rose",
-    slate: "border-edge bg-white/[0.02] text-slate-400",
+    slate: "border-edge bg-overlay/[0.02] text-slate-400",
   }[tone];
   return (
     <Card className="p-4" noCorners>
       <div className="flex items-start justify-between">
         <div>
           <div className="label-eyebrow">{label}</div>
-          <div className="display-title mt-1 text-2xl font-semibold text-white">{value}</div>
+          <div className="display-title mt-1 text-2xl font-semibold text-slate-100">{value}</div>
           <div className="mt-1 text-[10px] text-slate-400">{sub}</div>
         </div>
         <span className={cx("flex h-8 w-8 items-center justify-center rounded-lg border", tones)}>{icon}</span>
@@ -255,7 +255,7 @@ function GlobalStat({
 function PoolMini({ mode, pool }: { mode: PoolMode; pool?: PoolSummary }) {
   const meta = MODE_META[mode];
   return (
-    <div className="rounded-lg border border-edge bg-white/[0.02] p-3">
+    <div className="rounded-lg border border-edge bg-overlay/[0.02] p-3">
       <div className="flex items-center justify-between">
         <span className="text-[11px] text-slate-300">{meta.label}</span>
         <span className="mono text-[10px] text-slate-500">
@@ -264,7 +264,7 @@ function PoolMini({ mode, pool }: { mode: PoolMode; pool?: PoolSummary }) {
       </div>
       <div className="mt-1.5 flex items-center gap-2">
         {mode === "single" ? (
-          <Snowflake size={11} className="text-sky-300" />
+          <Snowflake size={11} className="text-sky-500" />
         ) : (
           <Flame size={11} className="text-violet" />
         )}
@@ -285,7 +285,7 @@ function Mini({ label, value, tone }: { label: string; value: number; tone: "aci
     violet: "text-violet",
   }[tone];
   return (
-    <div className="rounded-md border border-edge bg-white/[0.02] px-2 py-1.5">
+    <div className="rounded-md border border-edge bg-overlay/[0.02] px-2 py-1.5">
       <div className="text-slate-500">{label}</div>
       <div className={cx("mono mt-0.5", toneClass)}>{formatNumber(value)}</div>
     </div>

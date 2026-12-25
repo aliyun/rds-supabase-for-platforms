@@ -99,13 +99,13 @@ export function PrewarmModal({
                 "relative rounded-xl border p-4 text-left transition-all",
                 mode === item.value
                   ? item.accent === "cyan"
-                    ? "border-cyan/45 bg-cyan/[0.07] shadow-[0_0_28px_rgba(34,211,238,.08)]"
-                    : "border-violet/45 bg-violet/[0.07] shadow-[0_0_28px_rgba(129,140,248,.08)]"
-                  : "border-edge bg-white/[0.02] hover:border-slate-500/40",
+                    ? "border-cyan/45 bg-cyan/[0.07]"
+                    : "border-violet/45 bg-violet/[0.07]"
+                  : "border-edge bg-overlay/[0.02] hover:border-slate-500/40",
               )}
             >
               <div className="flex items-center justify-between">
-                <span className="display-title text-sm text-white">{item.title}</span>
+                <span className="display-title text-sm text-slate-100">{item.title}</span>
                 <Badge
                   className={
                     item.accent === "cyan"
@@ -155,7 +155,7 @@ export function PrewarmModal({
                   "h-9 w-12 rounded-lg border text-sm transition-all disabled:cursor-not-allowed disabled:opacity-40",
                   count === value
                     ? "border-cyan/50 bg-cyan/10 text-cyan-300"
-                    : "border-edge bg-white/[0.02] text-slate-500 hover:text-slate-300",
+                    : "border-edge bg-overlay/[0.02] text-slate-500 hover:text-slate-300",
                 )}
               >
                 {value}
@@ -174,7 +174,7 @@ export function PrewarmModal({
           </div>
         </Field>
 
-        <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[11px] leading-5 text-slate-500">
+        <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[11px] leading-5 text-slate-500">
           预热会真实创建资源（真实模式下产生费用），并按批间隔执行。创建完成后实例会被停止并进入冷池。
         </div>
       </div>
@@ -249,7 +249,7 @@ export function AllocateModal({
     >
       {instance ? (
         <div className="space-y-4">
-          <div className="rounded-xl border border-edge bg-white/[0.02] p-3">
+          <div className="rounded-xl border border-edge bg-overlay/[0.02] p-3">
             <div className="flex items-center justify-between">
               <span className="mono text-xs text-slate-300">{instance.app_name}</span>
               <StatusBadge status={instance.status} />
@@ -385,18 +385,18 @@ export function ReleaseDialog({
                   ? option.tone === "cyan"
                     ? "border-cyan/45 bg-cyan/[0.07]"
                     : "border-rose/45 bg-rose/[0.07]"
-                  : "border-edge bg-white/[0.02] hover:border-slate-500/40",
+                  : "border-edge bg-overlay/[0.02] hover:border-slate-500/40",
               )}
             >
               <option.icon size={18} className={option.tone === "cyan" ? "text-cyan-400" : "text-rose"} />
-              <div className="display-title mt-3 text-sm text-white">{option.title}</div>
+              <div className="display-title mt-3 text-sm text-slate-100">{option.title}</div>
               <div className="mt-1 text-[11px] leading-5 text-slate-500">{option.description}</div>
             </button>
           );
         })}
       </div>
       {!canRetain ? (
-        <div className="mt-3 rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[11px] text-slate-500">
+        <div className="mt-3 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[11px] text-slate-500">
           只有使用中的实例可以保留给原应用复用；当前实例请直接删除。
         </div>
       ) : null}

@@ -84,7 +84,7 @@ export function DashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-4 animate-rise">
         <div>
           <div className="label-eyebrow">RESOURCE POOL / LIVE TELEMETRY</div>
-          <h1 className="display-title mt-1 text-3xl font-semibold text-white">
+          <h1 className="display-title mt-1 text-3xl font-semibold text-slate-100">
             资源冷热池
             <span className="ml-3 align-middle text-sm font-normal text-cyan-300">
               {region?.name || regionId || "未选择地域"}
@@ -158,7 +158,7 @@ export function DashboardPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="display-title text-base text-white">{modeMeta.label}</span>
+                    <span className="display-title text-base text-slate-100">{modeMeta.label}</span>
                     <Badge className={modeMeta.badge}>{mode === "single" ? "PG / INSTANCE" : "SHARED PG"}</Badge>
                   </div>
                   <div className="mt-1 text-[11px] text-slate-400">
@@ -273,7 +273,7 @@ export function DashboardPage() {
                       ? "border-rose/30 bg-rose/[0.06] text-rose"
                       : alert.level === "warning"
                         ? "border-amber/30 bg-amber/[0.06] text-amber"
-                        : "border-edge bg-white/[0.02] text-slate-400",
+                        : "border-edge bg-overlay/[0.02] text-slate-400",
                   )}
                 >
                   {alert.level === "info" ? (
@@ -302,22 +302,22 @@ export function DashboardPage() {
                   <CartesianGrid strokeDasharray="2 4" stroke="rgba(148,163,184,.12)" vertical={false} />
                   <XAxis dataKey="name" tick={{ fill: "#9aa9bd", fontSize: 10 }} axisLine={false} tickLine={false} />
                   <YAxis
-                    tick={{ fill: "#8493a9", fontSize: 10 }}
+                    tick={{ fill: "#6b7280", fontSize: 10 }}
                     axisLine={false}
                     tickLine={false}
                     allowDecimals={false}
                   />
                   <Tooltip
-                    cursor={{ fill: "rgba(34,211,238,.06)" }}
+                    cursor={{ fill: "rgba(22,119,255,.06)" }}
                     contentStyle={{
-                      background: "#0a111e",
+                      background: "#ffffff",
                       border: "1px solid rgba(148,163,184,.2)",
                       borderRadius: 8,
                       fontSize: 11,
-                      color: "#e2e8f0",
+                      color: "#1f2937",
                     }}
                   />
-                  <Bar dataKey="value" fill="#22d3ee" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                  <Bar dataKey="value" fill="#1677ff" radius={[3, 3, 0, 0]} maxBarSize={26} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -374,17 +374,17 @@ function StatCard({
 }) {
   const tones = {
     cyan: "border-cyan/20 bg-cyan/[0.05] text-cyan-300",
-    sky: "border-sky-400/20 bg-sky-400/[0.05] text-sky-300",
+    sky: "border-sky-400/20 bg-sky-400/[0.05] text-sky-500",
     acid: "border-acid/20 bg-acid/[0.05] text-acid",
     rose: "border-rose/20 bg-rose/[0.05] text-rose",
-    slate: "border-edge bg-white/[0.02] text-slate-400",
+    slate: "border-edge bg-overlay/[0.02] text-slate-400",
   }[tone];
   return (
     <Card className="p-4 animate-rise" noCorners>
       <div className="flex items-start justify-between">
         <div>
           <div className="label-eyebrow">{label}</div>
-          <div className="display-title mt-1 text-2xl font-semibold text-white">{value}</div>
+          <div className="display-title mt-1 text-2xl font-semibold text-slate-100">{value}</div>
           <div className="mt-1 text-[10px] text-slate-400">{sub}</div>
         </div>
         <span className={cx("flex h-8 w-8 items-center justify-center rounded-lg border", tones)}>{icon}</span>
@@ -400,7 +400,7 @@ function MiniStat({ label, value, tone }: { label: string; value: number; tone: 
     rose: value ? "text-rose" : "text-slate-500",
   }[tone];
   return (
-    <div className="rounded-lg border border-edge bg-white/[0.02] px-2.5 py-2">
+    <div className="rounded-lg border border-edge bg-overlay/[0.02] px-2.5 py-2">
       <div className="text-[10px] text-slate-400">{label}</div>
       <div className={cx("mono mt-0.5 text-sm", toneClass)}>{value}</div>
     </div>

@@ -23,6 +23,7 @@ import type {
   PlatformRole,
   PlatformToken,
   PlatformUser,
+  UiMode,
   PortalMode,
   PoolCostOverview,
   PoolSettings,
@@ -97,6 +98,8 @@ export const api = {
   me: () => request<PlatformUser>("/auth/me"),
   changePassword: (body: { old_password: string; new_password: string }) =>
     request<{ user: PlatformUser; token: string }>("/auth/password", { method: "POST", body: JSON.stringify(body) }),
+  updateUiMode: (ui_mode: UiMode) =>
+    request<{ user: PlatformUser }>("/auth/ui-mode", { method: "PATCH", body: JSON.stringify({ ui_mode }) }),
 
   listPlatformUsers: () => request<{ users: PlatformUser[] }>("/admin/users"),
   createPlatformUser: (body: {

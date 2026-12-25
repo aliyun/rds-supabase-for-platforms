@@ -177,7 +177,7 @@ export function PortalApp() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="label-eyebrow">SUPABASE RESOURCE PORTAL</div>
-            <h1 className="display-title mt-1 text-3xl font-semibold text-white">我的资源门户</h1>
+            <h1 className="display-title mt-1 text-3xl font-semibold text-slate-100">我的资源门户</h1>
             <p className="mt-2 max-w-2xl text-xs leading-6 text-slate-400">
               {user?.display_name || user?.username}，从这里选择地域申请 Supabase
               实例，用于你自己的应用项目。资源规格由管理员统一配置。
@@ -273,7 +273,7 @@ export function PortalApp() {
               </div>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
                 <div className="text-[10px] text-slate-500">实例额度</div>
                 <div className="mono mt-1 text-sm text-slate-200">
                   {quotaUsed} <span className="text-[10px] text-slate-500">/ {quotaLimit}</span>
@@ -284,14 +284,14 @@ export function PortalApp() {
                   tone={quotaExhausted ? "amber" : "violet"}
                 />
               </div>
-              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
                 <div className="text-[10px] text-slate-500">剩余额度</div>
                 <div className="mono mt-1 text-sm text-acid">
                   {quotaRemaining === null ? "不限" : quotaRemaining ?? 0}
                 </div>
                 <div className="mt-2 text-[9px] text-slate-600">归还实例不释放额度，删除由管理员执行</div>
               </div>
-              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
                 <div className="text-[10px] text-slate-500">空间应用</div>
                 <div className="mono mt-1 text-sm text-cyan-300">{spaceApps.length}</div>
                 <div className="mt-2 text-[9px] text-slate-600">
@@ -318,7 +318,7 @@ export function PortalApp() {
                     return (
                       <div
                         key={app.id}
-                        className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5"
+                        className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -398,13 +398,13 @@ export function PortalApp() {
           {regions.length ? (
             <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {regions.map((region) => (
-                <div key={region.region_id} className="rounded-xl border border-edge bg-white/[0.02] p-4">
+                <div key={region.region_id} className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="display-title text-sm text-white">{region.name}</div>
+                      <div className="display-title text-sm text-slate-100">{region.name}</div>
                       <div className="mono mt-0.5 text-[10px] text-slate-600">{region.region_id}</div>
                     </div>
-                    <Badge className="border-edge bg-white/[0.03] text-slate-400">
+                    <Badge className="border-edge bg-overlay/[0.03] text-slate-400">
                       {region.pools.length > 1 ? "可选两种池" : "单一池模式"}
                     </Badge>
                   </div>
@@ -487,7 +487,7 @@ export function PortalApp() {
                       type="button"
                       aria-label="清空搜索输入"
                       onClick={() => setAppSearch("")}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-500 transition-colors hover:bg-overlay/[0.06] hover:text-slate-200"
                     >
                       <X size={12} />
                     </button>
@@ -500,7 +500,7 @@ export function PortalApp() {
           {filteredInstances.length ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-xs">
-                <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
+                <thead className="bg-overlay/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-4 py-2.5 font-normal">应用</th>
                     <th className="px-3 py-2.5 font-normal">地域 / 池</th>
@@ -715,7 +715,7 @@ export function PortalApp() {
           </div>
         </Card>
 
-        <div className="rounded-xl border border-edge bg-white/[0.02] px-4 py-3 text-[10px] leading-6 text-slate-500">
+        <div className="rounded-xl border border-edge bg-overlay/[0.02] px-4 py-3 text-[10px] leading-6 text-slate-500">
           <span className="text-slate-400">权限说明：</span>{" "}
           你只能看到并操作自己申请的实例；实例规格由管理员配置，使用者不可修改。归还实例会停止运行并保留数据给同名应用下次使用；删除实例需要联系管理员，使用者没有删除权限。
         </div>
@@ -804,7 +804,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-3">
             <PoolMark />
             <div>
-              <div className="display-title text-[15px] font-semibold tracking-wide text-white">RESOURCE PORTAL</div>
+              <div className="display-title text-[15px] font-semibold tracking-wide text-slate-100">RESOURCE PORTAL</div>
               <div className="text-[9px] uppercase tracking-[0.22em] text-slate-500">RDS Supabase For Platforms · 使用者门户</div>
             </div>
           </div>
@@ -840,14 +840,14 @@ function PortalStat({
     cyan: "border-cyan/20 bg-cyan/[0.05] text-cyan-300",
     acid: "border-acid/20 bg-acid/[0.05] text-acid",
     violet: "border-violet/20 bg-violet/[0.05] text-violet",
-    sky: "border-sky-400/20 bg-sky-400/[0.05] text-sky-300",
+    sky: "border-sky-400/20 bg-sky-400/[0.05] text-sky-500",
   }[tone];
   return (
     <Card className="p-4" noCorners>
       <div className="flex items-start justify-between">
         <div>
           <div className="label-eyebrow">{label}</div>
-          <div className="display-title mt-1 text-2xl font-semibold text-white">{value}</div>
+          <div className="display-title mt-1 text-2xl font-semibold text-slate-100">{value}</div>
           <div className="mt-1 text-[10px] text-slate-400">{sub}</div>
         </div>
         <span className={cx("flex h-8 w-8 items-center justify-center rounded-lg border", tones)}>{icon}</span>
@@ -859,14 +859,14 @@ function PortalStat({
 function MiniMetric({ label, value, tone }: { label: string; value: number; tone: "acid" | "cyan" | "slate" }) {
   const toneClass = { acid: "text-acid", cyan: "text-cyan-300", slate: "text-slate-300" }[tone];
   return (
-    <div className="rounded-lg border border-edge bg-white/[0.02] px-2 py-1.5">
+    <div className="rounded-lg border border-edge bg-overlay/[0.02] px-2 py-1.5">
       <div className="text-[9px] text-slate-500">{label}</div>
       <div className={cx("mono mt-0.5 text-sm", toneClass)}>{value}</div>
     </div>
   );
 }
 
-function ApplyModal({
+export function ApplyModal({
   open,
   onClose,
   regions,
@@ -1008,7 +1008,7 @@ function ApplyModal({
           </Select>
         </Field>
         {selectedPool ? (
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-edge bg-white/[0.02] p-3">
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-edge bg-overlay/[0.02] p-3">
             <MiniMetric label="目标空闲" value={selectedPool.target} tone="slate" />
             <MiniMetric
               label="可申请冷池"
@@ -1065,7 +1065,7 @@ function ApplyModal({
             ) : null}
           </>
         ) : (
-          <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+          <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
             网络白名单由管理员统一配置；实例创建后可在连接信息中查看当前状态。
           </div>
         )}
@@ -1133,7 +1133,7 @@ function DeveloperDocsModal({
       width="max-w-3xl"
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-white/[0.02] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-overlay/[0.02] px-4 py-3">
           <div>
             <div className="text-[10px] text-slate-500">API Base URL</div>
             <div className="mono mt-0.5 text-[11px] text-cyan-300">{apiRoot}/v1/portal</div>
@@ -1197,7 +1197,7 @@ curl -s -X PATCH "$BASE/v1/portal/instances/<instance_id>/network" \\
   -d '{"mode":"restricted","cidrs":["203.0.113.10/32"]}'`}
             />
             <div className="overflow-hidden rounded-lg border border-edge">
-              <div className="grid grid-cols-[60px_1fr_130px] gap-2 bg-white/[0.03] px-3 py-2 text-[9px] uppercase tracking-wider text-slate-500">
+              <div className="grid grid-cols-[60px_1fr_130px] gap-2 bg-overlay/[0.03] px-3 py-2 text-[9px] uppercase tracking-wider text-slate-500">
                 <span>Method</span>
                 <span>Path</span>
                 <span>Scope</span>
@@ -1246,7 +1246,7 @@ poolctl connect my-app --env --show-secrets
 poolctl release my-app --yes --wait
 poolctl apps --json`}
             />
-            <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-3 text-[10px] leading-5 text-slate-500">
+            <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-3 text-[10px] leading-5 text-slate-500">
               <div>
                 Token 默认保存在 <span className="mono">~/.config/poolctl/config.json</span>（0600），也可以用{" "}
                 <span className="mono">POOLCTL_URL</span> / <span className="mono">POOLCTL_TOKEN</span> 或{" "}
@@ -1273,7 +1273,7 @@ function CodeBlock({ label, code, onCopy }: { label: string; code: string; onCop
         <span className="text-[10px] text-slate-500">{label}</span>
         <button
           onClick={() => onCopy(code)}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-500 transition-colors hover:bg-white/[0.05] hover:text-slate-300"
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-500 transition-colors hover:bg-overlay/[0.05] hover:text-slate-300"
         >
           <Copy size={11} /> 复制
         </button>
@@ -1391,7 +1391,7 @@ export function TokenModal({
       width="max-w-2xl"
     >
       <div className="space-y-5">
-        <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+        <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
           <div className="display-title text-sm text-slate-200">创建新 Token</div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label="名称">
@@ -1413,7 +1413,7 @@ export function TokenModal({
               {Object.entries(scopeLabels).map(([scope, label]) => (
                 <label
                   key={scope}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-edge bg-white/[0.02] px-3 py-2 text-[11px] text-slate-300"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2 text-[11px] text-slate-300"
                 >
                   <input
                     type="checkbox"
@@ -1499,7 +1499,7 @@ export function TokenModal({
               tokens.map((token) => (
                 <div
                   key={token.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -1529,7 +1529,7 @@ export function TokenModal({
           </div>
         </div>
 
-        <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+        <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
           {mode === "sites" ? (
             <>
               CLI 示例：<span className="mono text-slate-400">poolctl sites</span> ·{" "}
@@ -1551,7 +1551,7 @@ export function TokenModal({
   );
 }
 
-function ApplicationEditModal({
+export function ApplicationEditModal({
   app,
   onClose,
   onSaved,
@@ -1618,7 +1618,7 @@ function ApplicationEditModal({
   );
 }
 
-function SpaceExpansionModal({
+export function SpaceExpansionModal({
   open,
   quotaLimit,
   quotaUsed,
@@ -1730,7 +1730,7 @@ function shellArg(value: string) {
   return value.replace(/(["\\$`])/g, "\\$1");
 }
 
-function DeployModal({
+export function DeployModal({
   instance,
   onClose,
   onOpenTokens,
@@ -1817,12 +1817,12 @@ function DeployModal({
           </span>
         </div>
         <div className="grid gap-2 text-[10px] leading-5 text-slate-500 sm:grid-cols-2">
-          <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+          <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
             <div className="text-[10px] text-slate-400">实例</div>
             <div className="mono mt-1 break-all text-slate-300">{instance.id}</div>
             <div className="mono mt-1 break-all text-slate-600">{instance.supabase_instance_id || "创建中"}</div>
           </div>
-          <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+          <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
             <div className="text-[10px] text-slate-400">前置条件</div>
             <div className="mt-1">
               Token 需包含 <span className="mono text-slate-300">instances:read</span> 与{" "}
@@ -1839,7 +1839,7 @@ function DeployModal({
           code={prompt}
         />
         {skillPackage ? (
-          <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+          <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[10px] text-slate-400">
@@ -1863,7 +1863,7 @@ function DeployModal({
               <a
                 href={packageUrl}
                 download
-                className="inline-flex items-center gap-1.5 rounded-md border border-edge bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition-colors hover:border-cyan/30 hover:text-cyan-200"
+                className="inline-flex items-center gap-1.5 rounded-md border border-edge bg-overlay/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300 transition-colors hover:border-cyan/30 hover:text-cyan-200"
               >
                 <Download size={12} /> 下载完整包
               </a>
@@ -1896,7 +1896,7 @@ function DeployModal({
   );
 }
 
-function ReleaseModal({
+export function ReleaseModal({
   instance,
   onClose,
   onReleased,
@@ -1993,7 +1993,7 @@ async function openAccessTarget(instanceId: string, target: "studio" | "agent-ru
   }
 }
 
-function AccessMenu({
+export function AccessMenu({
   instance,
   onOpenAccess,
 }: {
@@ -2154,7 +2154,7 @@ function AccessMenu({
             onClick={() => void openStudio()}
             className={cx(
               "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-              studioReady ? "text-slate-200 hover:bg-white/[0.06]" : "cursor-not-allowed text-slate-600",
+              studioReady ? "text-slate-200 hover:bg-overlay/[0.06]" : "cursor-not-allowed text-slate-600",
             )}
           >
             <ExternalLink size={13} className="mt-0.5 shrink-0" />
@@ -2172,7 +2172,7 @@ function AccessMenu({
             onClick={() => void openRuntime()}
             className={cx(
               "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-              runtimeReady ? "text-slate-200 hover:bg-white/[0.06]" : "cursor-not-allowed text-slate-600",
+              runtimeReady ? "text-slate-200 hover:bg-overlay/[0.06]" : "cursor-not-allowed text-slate-600",
             )}
           >
             <ExternalLink size={13} className="mt-0.5 shrink-0" />
@@ -2188,7 +2188,7 @@ function AccessMenu({
             type="button"
             role="menuitem"
             onClick={viewAccess}
-            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-slate-200 transition-colors hover:bg-white/[0.06]"
+            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-slate-200 transition-colors hover:bg-overlay/[0.06]"
           >
             <Server size={13} className="mt-0.5 shrink-0" />
             <span className="min-w-0">
@@ -2203,7 +2203,7 @@ function AccessMenu({
   );
 }
 
-function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose: () => void }) {
+export function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose: () => void }) {
   const { push } = useToast();
   const [access, setAccess] = useState<InstanceAccess | null>(null);
   const [secret, setSecret] = useState<{ username: string; password: string } | null>(null);
@@ -2328,7 +2328,7 @@ function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose:
             </div>
           ) : null}
 
-          <div className="rounded-lg border border-edge bg-white/[0.02] p-3">
+          <div className="rounded-lg border border-edge bg-overlay/[0.02] p-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="text-[11px] text-slate-300">Supabase Studio</div>
@@ -2388,7 +2388,7 @@ function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose:
             )}
           </div>
 
-          <div className="rounded-lg border border-edge bg-white/[0.02] p-3">
+          <div className="rounded-lg border border-edge bg-overlay/[0.02] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] text-slate-300">Agent Runtime</div>
               <div className="flex items-center gap-1.5">
@@ -2421,7 +2421,7 @@ function AccessModal({ instance, onClose }: { instance: PortalInstance; onClose:
   );
 }
 
-function NetworkModal({ instance, onClose }: { instance: PortalInstance; onClose: () => void }) {
+export function NetworkModal({ instance, onClose }: { instance: PortalInstance; onClose: () => void }) {
   const { push } = useToast();
   const [network, setNetwork] = useState<InstanceNetwork | null>(null);
   const [mode, setMode] = useState<"restricted" | "public">("restricted");
@@ -2497,7 +2497,7 @@ function NetworkModal({ instance, onClose }: { instance: PortalInstance; onClose
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+          <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
             只允许列出的应用出口 IP/CIDR 访问 Supabase 公网端点；冷池和归还时会自动关闭为 127.0.0.1。
           </div>
           <Field label="访问模式">
@@ -2516,7 +2516,7 @@ function NetworkModal({ instance, onClose }: { instance: PortalInstance; onClose
             </div>
           )}
           {network ? (
-            <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+            <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
               当前状态：{network.state}；生效白名单：{network.desired?.join(", ") || "—"}
               {network.observed ? `；云端读取：${network.observed.join(", ") || "空"}` : ""}
             </div>
@@ -2530,7 +2530,7 @@ function NetworkModal({ instance, onClose }: { instance: PortalInstance; onClose
   );
 }
 
-function ConnectionModal({ instance, onClose }: { instance: PortalInstance; onClose: () => void }) {
+export function ConnectionModal({ instance, onClose }: { instance: PortalInstance; onClose: () => void }) {
   const { push } = useToast();
   const [endpoints, setEndpoints] = useState<EndpointsInfo | null>(null);
   const [auth, setAuth] = useState<AuthInfo | null>(null);
@@ -2598,7 +2598,7 @@ function ConnectionModal({ instance, onClose }: { instance: PortalInstance; onCl
               {(endpoints?.instance_endpoints ?? []).map((item) => (
                 <div
                   key={`${item.ip_type}-${item.connection_string}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-edge bg-white/[0.02] px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2"
                 >
                   <div className="min-w-0">
                     <div className="text-[10px] text-slate-500">
@@ -2630,7 +2630,7 @@ function ConnectionModal({ instance, onClose }: { instance: PortalInstance; onCl
                 ["Anon Key", auth?.api_keys?.anon_key || ""],
                 ["Service Key", auth?.api_keys?.service_key || ""],
               ].map(([label, value]) => (
-                <div key={label} className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2">
+                <div key={label} className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-[10px] text-slate-500">{label}</div>
                     <Button

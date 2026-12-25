@@ -2,13 +2,107 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+[data-ui-mode="full"] {
   color-scheme: dark;
+  --ink-950: 7 12 21;
+  --ink-900: 11 20 33;
+  --ink-850: 16 27 45;
+  --ink-800: 21 34 56;
+  --ink-700: 28 45 71;
+  --slate-50: 248 250 252;
+  --slate-100: 241 245 249;
+  --slate-200: 226 232 240;
+  --slate-300: 203 213 225;
+  --slate-400: 184 196 212;
+  --slate-500: 154 169 189;
+  --slate-600: 132 147 169;
+  --slate-700: 104 122 146;
+  --slate-800: 75 93 117;
+  --slate-900: 51 70 94;
+  --slate-950: 30 48 72;
+  --edge: 55 72 96;
+  --overlay: 255 255 255;
+  --surface: 11 20 33;
+  --cyan-200: 165 243 252;
+  --cyan-300: 103 232 249;
+  --cyan-400: 34 211 238;
+  --cyan-500: 6 182 212;
+  --acid: 163 230 53;
+  --violet: 129 140 248;
+  --rose: 251 113 133;
+  --amber: 245 158 11;
   --bg: #070c15;
-  --panel: rgba(17, 28, 46, 0.8);
-  --edge: rgba(148, 163, 184, 0.19);
-  --cyan: #22d3ee;
-  --acid: #a3e635;
+  --panel: linear-gradient(180deg, rgba(23, 36, 57, 0.88), rgba(13, 23, 39, 0.82));
+  --panel-shadow: none;
+  --panel-radius: 14px;
+  --text: #e7eef8;
+  --label: rgba(171, 186, 206, 0.88);
+  --selection-bg: rgba(34, 211, 238, 0.28);
+  --selection-color: #f8fafc;
+  --scroll-thumb: rgba(148, 163, 184, 0.2);
+  --scroll-hover: rgba(34, 211, 238, 0.4);
+  --input-bg: rgba(10, 18, 31, 0.82);
+  --input-border: rgba(148, 163, 184, 0.24);
+  --input-color: #eef5ff;
+  --input-placeholder: rgba(148, 163, 184, 0.68);
+  --input-focus: rgba(34, 211, 238, 0.55);
+  --input-focus-ring: rgba(34, 211, 238, 0.1);
+  --input-disabled-bg: rgba(10, 18, 31, 0.5);
+  --row-hover: rgba(34, 211, 238, 0.035);
+  --shadow-glow: 0 0 0 1px rgba(34, 211, 238, 0.18), 0 0 32px rgba(34, 211, 238, 0.1);
+  --shadow-glow-acid: 0 0 0 1px rgba(163, 230, 53, 0.18), 0 0 32px rgba(163, 230, 53, 0.1);
+}
+
+[data-ui-mode="lite"] {
+  color-scheme: light;
+  --ink-950: 245 245 245;
+  --ink-900: 255 255 255;
+  --ink-850: 250 250 250;
+  --ink-800: 240 240 240;
+  --ink-700: 229 231 235;
+  --slate-50: 3 7 18;
+  --slate-100: 17 24 39;
+  --slate-200: 31 41 55;
+  --slate-300: 55 65 81;
+  --slate-400: 75 85 99;
+  --slate-500: 107 114 128;
+  --slate-600: 156 163 175;
+  --slate-700: 209 213 219;
+  --slate-800: 229 231 235;
+  --slate-900: 243 244 246;
+  --slate-950: 249 250 251;
+  --edge: 229 231 235;
+  --overlay: 0 0 0;
+  --surface: 255 255 255;
+  --cyan-200: 64 150 255;
+  --cyan-300: 22 119 255;
+  --cyan-400: 22 119 255;
+  --cyan-500: 9 88 217;
+  --acid: 82 196 26;
+  --violet: 114 46 209;
+  --rose: 245 34 45;
+  --amber: 250 140 22;
+  --bg: #f5f5f5;
+  --panel: #ffffff;
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --panel-radius: 12px;
+  --text: #1f2937;
+  --label: #9ca3af;
+  --selection-bg: rgba(22, 119, 255, 0.18);
+  --selection-color: #111827;
+  --scroll-thumb: rgba(0, 0, 0, 0.16);
+  --scroll-hover: rgba(22, 119, 255, 0.4);
+  --input-bg: #ffffff;
+  --input-border: #d9d9d9;
+  --input-color: #1f2937;
+  --input-placeholder: #bfbfbf;
+  --input-focus: #1677ff;
+  --input-focus-ring: rgba(22, 119, 255, 0.1);
+  --input-disabled-bg: #f5f5f5;
+  --row-hover: rgba(22, 119, 255, 0.04);
+  --shadow-glow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.06);
+  --shadow-glow-acid: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.06);
 }
 
 * {
@@ -25,7 +119,7 @@ body,
 body {
   margin: 0;
   background: var(--bg);
-  color: #e7eef8;
+  color: var(--text);
   font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
   overflow-x: hidden;
 }
@@ -56,14 +150,19 @@ body::after {
   mask-image: radial-gradient(circle at 50% 30%, black, transparent 86%);
 }
 
+[data-ui-mode="lite"] body::before,
+[data-ui-mode="lite"] body::after {
+  content: none;
+}
+
 #root {
   position: relative;
   z-index: 1;
 }
 
 ::selection {
-  background: rgba(34, 211, 238, 0.28);
-  color: #f8fafc;
+  background: var(--selection-bg);
+  color: var(--selection-color);
 }
 
 ::-webkit-scrollbar {
@@ -74,23 +173,28 @@ body::after {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
+  background: var(--scroll-thumb);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(34, 211, 238, 0.4);
+  background: var(--scroll-hover);
   background-clip: content-box;
 }
 
 @layer components {
   .panel {
     position: relative;
-    border: 1px solid var(--edge);
-    background: linear-gradient(180deg, rgba(23, 36, 57, 0.88), rgba(13, 23, 39, 0.82));
+    border: 1px solid rgb(var(--edge));
+    background: var(--panel);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow);
     backdrop-filter: blur(14px);
-    border-radius: 14px;
+  }
+
+  [data-ui-mode="lite"] .panel {
+    backdrop-filter: none;
   }
 
   .hud-corners::before,
@@ -116,13 +220,17 @@ body::after {
     border-right: 1px solid;
     border-bottom-right-radius: 12px;
   }
+  [data-ui-mode="lite"] .hud-corners::before,
+  [data-ui-mode="lite"] .hud-corners::after {
+    content: none;
+  }
 
   .label-eyebrow {
     font-family: "Chakra Petch", "PingFang SC", sans-serif;
     font-size: 10px;
     letter-spacing: 0.28em;
     text-transform: uppercase;
-    color: rgba(171, 186, 206, 0.88);
+    color: var(--label);
   }
 
   .display-title {
@@ -137,30 +245,31 @@ body::after {
   .input-base {
     width: 100%;
     border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    background: rgba(10, 18, 31, 0.82);
+    border: 1px solid var(--input-border);
+    background: var(--input-bg);
     padding: 9px 12px;
     font-size: 13px;
-    color: #eef5ff;
+    color: var(--input-color);
     outline: none;
     transition:
       border-color 0.2s,
       box-shadow 0.2s;
   }
   .input-base::placeholder {
-    color: rgba(148, 163, 184, 0.68);
+    color: var(--input-placeholder);
   }
   .input-base:focus {
-    border-color: rgba(34, 211, 238, 0.55);
-    box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.1);
+    border-color: var(--input-focus);
+    box-shadow: 0 0 0 3px var(--input-focus-ring);
   }
   .input-base:disabled {
     cursor: not-allowed;
     opacity: 0.6;
+    background: var(--input-disabled-bg);
   }
 
   .table-row-hover:hover {
-    background: rgba(34, 211, 238, 0.035);
+    background: var(--row-hover);
   }
 
   .scan-overlay {
@@ -178,5 +287,8 @@ body::after {
     height: 40%;
     background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.045), transparent);
     animation: scan 7s linear infinite;
+  }
+  [data-ui-mode="lite"] .scan-overlay {
+    display: none;
   }
 }

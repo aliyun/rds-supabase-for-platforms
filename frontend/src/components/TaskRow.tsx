@@ -45,7 +45,7 @@ export function TaskRow({
   const tone = task.status === "failed" ? "rose" : task.status === "succeeded" ? "acid" : "cyan";
 
   return (
-    <div className="rounded-lg border border-edge bg-white/[0.015] transition-colors hover:border-slate-500/30">
+    <div className="rounded-lg border border-edge bg-overlay/[0.015] transition-colors hover:border-slate-500/30">
       <button
         className="flex w-full items-center gap-3 px-3 py-2.5 text-left"
         onClick={() => setOpen((value) => !value)}

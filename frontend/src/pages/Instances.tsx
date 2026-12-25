@@ -159,13 +159,13 @@ export function InstancesPage() {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <div className="label-eyebrow">INSTANCE LIFECYCLE</div>
-              <h1 className="display-title mt-1 text-2xl font-semibold text-white">实例管理</h1>
+              <h1 className="display-title mt-1 text-2xl font-semibold text-slate-100">实例管理</h1>
               <p className="mt-1 text-xs text-slate-500">查看两个资源池的实例状态，执行分配、唤醒、冻结与释放。</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="hidden items-center gap-2 rounded-lg border border-edge bg-white/[0.02] px-2.5 py-1.5 text-[10px] text-slate-500 sm:flex">
+              <div className="hidden items-center gap-2 rounded-lg border border-edge bg-overlay/[0.02] px-2.5 py-1.5 text-[10px] text-slate-500 sm:flex">
                 <span>
-                  冷池 <span className="mono text-sky-300">{scopedCold}</span>
+                  冷池 <span className="mono text-sky-500">{scopedCold}</span>
                 </span>
                 <span className="h-3 w-px bg-edge" />
                 <span>
@@ -256,7 +256,7 @@ export function InstancesPage() {
             {filtered.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1020px] text-left text-xs">
-                  <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
+                  <thead className="bg-overlay/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-4 py-2.5 font-normal">实例</th>
                       <th className="px-3 py-2.5 font-normal">模式</th>
@@ -479,7 +479,7 @@ function IconAction({
           ? "text-cyan-400 hover:border-cyan/25 hover:bg-cyan/[0.08]"
           : tone === "rose"
             ? "text-slate-500 hover:border-rose/25 hover:bg-rose/[0.08] hover:text-rose"
-            : "text-slate-500 hover:border-edge hover:bg-white/[0.05] hover:text-slate-200",
+            : "text-slate-500 hover:border-edge hover:bg-overlay/[0.05] hover:text-slate-200",
       )}
     >
       {icon}

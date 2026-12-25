@@ -57,7 +57,7 @@ export function PoolsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="label-eyebrow">REGION / POOL TOPOLOGY</div>
-          <h1 className="display-title mt-1 text-2xl font-semibold text-white">地域与资源池</h1>
+          <h1 className="display-title mt-1 text-2xl font-semibold text-slate-100">地域与资源池</h1>
           <p className="mt-1 max-w-3xl text-xs leading-6 text-slate-500">
             每个地域固定维护一个单租户池和一个多租共享池。池参数、网络与共享 PG 独立配置，自动补货按池执行。
           </p>
@@ -103,7 +103,7 @@ export function PoolsPage() {
         </Card>
       )}
 
-      <div className="rounded-xl border border-edge bg-white/[0.02] px-4 py-3 text-[11px] leading-6 text-slate-500">
+      <div className="rounded-xl border border-edge bg-overlay/[0.02] px-4 py-3 text-[11px] leading-6 text-slate-500">
         <div className="flex items-start gap-2">
           <AlertTriangle size={13} className="mt-1 shrink-0 text-amber" />
           <div>
@@ -253,17 +253,17 @@ function RegionCard({
           <span
             className={cx(
               "mt-0.5 flex h-9 w-9 items-center justify-center rounded-lg border",
-              active ? "border-cyan/30 bg-cyan/[0.08] text-cyan-300" : "border-edge bg-white/[0.03] text-slate-500",
+              active ? "border-cyan/30 bg-cyan/[0.08] text-cyan-300" : "border-edge bg-overlay/[0.03] text-slate-500",
             )}
           >
             <Globe2 size={17} />
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="display-title text-base text-white">{region.name || region.region_id}</span>
+              <span className="display-title text-base text-slate-100">{region.name || region.region_id}</span>
               <span className="mono text-[10px] text-slate-500">{region.region_id}</span>
               {active ? <Badge className="border-cyan/30 bg-cyan/[0.07] text-cyan-300">当前地域</Badge> : null}
-              {!region.enabled ? <Badge className="border-edge bg-white/[0.03] text-slate-500">已停用</Badge> : null}
+              {!region.enabled ? <Badge className="border-edge bg-overlay/[0.03] text-slate-500">已停用</Badge> : null}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-slate-500">
               <span>控制台 {region.enabled ? "ENABLED" : "DISABLED"}</span>
@@ -329,7 +329,7 @@ function RegionCard({
           {sharedPgs.length ? (
             <div className="mt-3 overflow-x-auto rounded-lg border border-edge">
               <table className="w-full min-w-[800px] text-left text-[11px]">
-                <thead className="bg-white/[0.03] text-[10px] text-slate-500">
+                <thead className="bg-overlay/[0.03] text-[10px] text-slate-500">
                   <tr>
                     <th className="px-3 py-2.5 font-normal">共享 PG</th>
                     <th className="px-3 py-2.5 font-normal">状态</th>
@@ -428,7 +428,7 @@ function RegionCard({
               </table>
             </div>
           ) : (
-            <div className="mt-3 rounded-lg border border-dashed border-edge bg-white/[0.01] px-4 py-6 text-center text-[11px] text-slate-500">
+            <div className="mt-3 rounded-lg border border-dashed border-edge bg-overlay/[0.01] px-4 py-6 text-center text-[11px] text-slate-500">
               共享池还没有共享 PG。添加后，预热的多租实例会被调度到负载最低的一台。
             </div>
           )}
@@ -508,9 +508,9 @@ function PoolTile({ pool, onEdit }: { pool: RegionPool; onEdit: () => void }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <span className="display-title text-sm text-white">{pool.name}</span>
+            <span className="display-title text-sm text-slate-100">{pool.name}</span>
             <Badge className={meta.badge}>{meta.label}</Badge>
-            {!pool.enabled ? <Badge className="border-edge bg-white/[0.03] text-slate-500">停用</Badge> : null}
+            {!pool.enabled ? <Badge className="border-edge bg-overlay/[0.03] text-slate-500">停用</Badge> : null}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-slate-500">
             <span>
@@ -554,7 +554,7 @@ function PoolTile({ pool, onEdit }: { pool: RegionPool; onEdit: () => void }) {
           <span>可用空闲水位</span>
           <span className="mono">{percentage}%</span>
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+        <div className="h-1.5 overflow-hidden rounded-full bg-overlay/[0.06]">
           <div
             className={cx("h-full rounded-full transition-all", pool.mode === "single" ? "bg-cyan-400" : "bg-violet")}
             style={{ width: `${percentage}%` }}
@@ -604,14 +604,14 @@ function TileStat({
   tone: "sky" | "acid" | "amber" | "rose" | "slate";
 }) {
   const toneClass = {
-    sky: "text-sky-300",
+    sky: "text-sky-500",
     acid: "text-acid",
     amber: "text-amber",
     rose: value ? "text-rose" : "text-slate-500",
     slate: "text-slate-400",
   }[tone];
   return (
-    <div className="rounded-lg border border-edge bg-white/[0.02] px-2 py-1.5">
+    <div className="rounded-lg border border-edge bg-overlay/[0.02] px-2 py-1.5">
       <div className="flex items-center justify-center gap-1 text-[9px] text-slate-500">
         {icon}
         {label}
@@ -713,7 +713,7 @@ function PoolConfigModal({ pool, onClose, onSaved }: { pool: RegionPool; onClose
           </div>
         </div>
 
-        <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+        <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
           <div className="display-title text-xs text-slate-200">网络</div>
           <div className="mt-1 text-[10px] text-slate-500">
             单租实例使用这里的 VPC/VSwitch；共享实例优先使用所选共享 PG 的 VSwitch。
@@ -771,7 +771,7 @@ function PoolConfigModal({ pool, onClose, onSaved }: { pool: RegionPool; onClose
           </div>
         </div>
 
-        <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+        <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
           <div className="display-title text-xs text-slate-200">水位与调度</div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="目标空闲实例数" hint="池内可分配空闲实例的目标值；总实例数仍受最大实例数限制">
@@ -892,7 +892,7 @@ function PoolConfigModal({ pool, onClose, onSaved }: { pool: RegionPool; onClose
           </div>
         </div>
 
-        <div className="mt-3 rounded-xl border border-edge bg-white/[0.02] p-4">
+        <div className="mt-3 rounded-xl border border-edge bg-overlay/[0.02] p-4">
           <div className="display-title text-xs text-slate-200">Supabase 网络策略</div>
           <div className="mt-3 flex flex-wrap items-center gap-4">
             <Toggle
@@ -945,7 +945,7 @@ function PoolConfigModal({ pool, onClose, onSaved }: { pool: RegionPool; onClose
         </div>
 
         {pool.mode === "single" ? (
-          <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+          <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
             <div className="display-title text-xs text-slate-200">单租 PG 规格</div>
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Field label="实例规格">
@@ -1125,7 +1125,7 @@ function AddRegionModal({
             <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="cn-hangzhou" />
           </Field>
         </div>
-        <div className="flex items-center justify-between rounded-lg border border-edge bg-white/[0.02] px-3 py-2">
+        <div className="flex items-center justify-between rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2">
           <span className="text-[11px] text-slate-400">从该地域发现 VPC 与 VSwitch</span>
           <Button size="sm" variant="secondary" loading={loading} onClick={() => void discover()}>
             发现网络
@@ -1160,7 +1160,7 @@ function AddRegionModal({
             </Select>
           </Field>
         </div>
-        <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[11px] leading-5 text-slate-500">
+        <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[11px] leading-5 text-slate-500">
           新增地域后，可继续在两张池卡片中调整目标空闲实例数、自动补货与单租 PG 规格，并为共享池添加已有 PG。
         </div>
       </div>
@@ -1297,7 +1297,7 @@ function AddSharedPgModal({
         />
         {mode === "existing" ? (
           <>
-            <div className="flex items-center justify-between rounded-lg border border-edge bg-white/[0.02] px-3 py-2">
+            <div className="flex items-center justify-between rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2">
               <span className="text-[11px] text-slate-400">从当前地域发现 PostgreSQL</span>
               <Button size="sm" variant="secondary" loading={loading} onClick={() => void load()}>
                 发现 PG
@@ -1325,7 +1325,7 @@ function AddSharedPgModal({
           </>
         ) : (
           <>
-            <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[11px] leading-5 text-slate-500">
+            <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[11px] leading-5 text-slate-500">
               将使用当前共享池的 VPC / VSwitch 创建 PG：<span className="mono text-slate-300">{pool.vpc_id}</span> /{" "}
               <span className="mono text-slate-300">{pool.vswitch_id}</span>
             </div>
@@ -1362,7 +1362,7 @@ function AddSharedPgModal({
           </>
         )}
 
-        <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+        <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
           <div className="display-title text-xs text-slate-200">PG 标签</div>
           <div className="mt-1 text-[10px] leading-5 text-slate-500">
             新建 PG 时写入云端；加入已有 PG 时填写标签会同步到该 PG。留空不修改已有 PG 标签。

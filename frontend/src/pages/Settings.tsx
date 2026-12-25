@@ -421,7 +421,7 @@ export function SettingsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="label-eyebrow">SYSTEM / SETUP</div>
-          <h1 className="display-title mt-1 text-2xl font-semibold text-white">设置与预检</h1>
+          <h1 className="display-title mt-1 text-2xl font-semibold text-slate-100">设置与预检</h1>
           <p className="mt-1 text-xs text-slate-500">
             配置运行模式、控制面元数据库、默认网络与预检；业务池参数请到地域与资源池页面。
           </p>
@@ -479,7 +479,7 @@ export function SettingsPage() {
                     ? option.tone === "acid"
                       ? "border-acid/45 bg-acid/[0.07]"
                       : "border-cyan/45 bg-cyan/[0.07]"
-                    : "border-edge bg-white/[0.02] hover:border-slate-500/40",
+                    : "border-edge bg-overlay/[0.02] hover:border-slate-500/40",
                 )}
               >
                 <div className="flex items-center justify-between">
@@ -487,7 +487,7 @@ export function SettingsPage() {
                   {changingMode === option.value ? <Loader2 size={13} className="animate-spin text-slate-500" /> : null}
                   {effectiveMode === option.value ? <CheckCircle2 size={14} className="text-acid" /> : null}
                 </div>
-                <div className="display-title mt-3 text-sm text-white">{option.title}</div>
+                <div className="display-title mt-3 text-sm text-slate-100">{option.title}</div>
                 <div className="mt-1 text-[11px] leading-5 text-slate-500">{option.description}</div>
               </button>
             ))}
@@ -559,7 +559,7 @@ export function SettingsPage() {
               />
             </Field>
           </div>
-          <div className="mt-3 rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+          <div className="mt-3 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
             提醒通过钉钉发送，需在部署时配置 <span className="mono text-slate-400">DINGTALK_WEBHOOK</span>；
             当前依据门户操作时间判断，真实请求采集将在后续版本接入。使用者可在门户点击「标记为使用中」重置计时。
           </div>
@@ -617,7 +617,7 @@ export function SettingsPage() {
             />
           </Field>
         </div>
-        <div className="mt-3 rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+        <div className="mt-3 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
           站点模式只使用单租独享池；创建站点时优先复用已有单租隐藏资源组，容量不足时按默认地域自动准备资源。应用模式仍按地域的池开放配置使用共享池或单租池。用户侧不展示地域、池、应用或实例概念。
         </div>
       </Card>
@@ -687,7 +687,7 @@ export function SettingsPage() {
                       "rounded-lg border p-3 text-left transition-all",
                       selectedPg?.pg_instance_id === pg.pg_instance_id
                         ? "border-cyan/45 bg-cyan/[0.06]"
-                        : "border-edge bg-white/[0.02] hover:border-slate-500/40",
+                        : "border-edge bg-overlay/[0.02] hover:border-slate-500/40",
                     )}
                   >
                     <div className="flex items-center justify-between">
@@ -705,12 +705,12 @@ export function SettingsPage() {
                 ))}
               </div>
             ) : (
-              <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-3 text-[11px] text-slate-500">
+              <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-3 text-[11px] text-slate-500">
                 点击「发现 PostgreSQL」列出账号下的 RDS PG 实例；也可以切到「手动连接」填写本机或 VPC 内地址。
               </div>
             )}
             {selectedPg ? (
-              <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+              <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="mono text-xs text-slate-200">{selectedPg.pg_instance_id}</div>
@@ -828,7 +828,7 @@ export function SettingsPage() {
 
         {metadataTab === "create" ? (
           <div className="mt-4 space-y-3">
-            <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+            <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="display-title text-sm text-slate-200">自动创建元数据 PG</div>
@@ -873,7 +873,7 @@ export function SettingsPage() {
               </div>
             </div>
             {autoJob ? (
-              <div className="rounded-xl border border-edge bg-white/[0.02] p-4">
+              <div className="rounded-xl border border-edge bg-overlay/[0.02] p-4">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-300">{autoJob.message}</span>
                   <span className="mono text-slate-500">{autoJob.progress}%</span>
@@ -1000,7 +1000,7 @@ export function SettingsPage() {
               <Badge className="border-acid/25 bg-acid/[0.07] text-acid">通过 {preflight.summary.pass}</Badge>
               <Badge className="border-amber/25 bg-amber/[0.07] text-amber">警告 {preflight.summary.warn}</Badge>
               <Badge className="border-rose/25 bg-rose/[0.07] text-rose">失败 {preflight.summary.fail}</Badge>
-              <Badge className="border-edge bg-white/[0.03] text-slate-400">模式 {preflight.mode}</Badge>
+              <Badge className="border-edge bg-overlay/[0.03] text-slate-400">模式 {preflight.mode}</Badge>
             </div>
             <div className="grid gap-2 md:grid-cols-2">
               {preflight.checks.map((check) => (
@@ -1009,7 +1009,7 @@ export function SettingsPage() {
             </div>
           </div>
         ) : (
-          <div className="mt-4 rounded-lg border border-edge bg-white/[0.02] px-3 py-3 text-[11px] text-slate-500">
+          <div className="mt-4 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-3 text-[11px] text-slate-500">
             预检会检查 AK/SK、STS 身份、VPC、RDS、RdsAi、服务关联角色、元数据库与容量接口。真实模式下大约需要数秒。
           </div>
         )}
@@ -1070,7 +1070,7 @@ function CheckRow({ check }: { check: CheckResult }) {
       <XCircle size={14} className="text-rose" />
     );
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+    <div className="flex items-start gap-2 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
       <span className="mt-0.5">{icon}</span>
       <div className="min-w-0">
         <div className="text-[11px] text-slate-300">{check.name}</div>

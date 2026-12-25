@@ -59,7 +59,7 @@ Prerequisites:
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.7"
+export POOL_UI_RELEASE_TAG="v0.1.8"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<strong-password>"
@@ -75,7 +75,7 @@ export DINGTALK_SECRET="SEC..."   # required only for a signed robot
 ./edge/bootstrap.sh
 ```
 
-> Release mode requires `pool-ui-v0.1.7.ts` and its `.sha256` to be uploaded to the corresponding GitHub Release.
+> Release mode requires `pool-ui-v0.1.8.ts` and its `.sha256` to be uploaded to the corresponding GitHub Release.
 > For development or before a release exists, use `DEPLOY_UI=source ./edge/bootstrap.sh` (requires Node/npm).
 > To update the API only, use `DEPLOY_UI=0 ./edge/bootstrap.sh`.
 
@@ -102,7 +102,7 @@ There is no need to rerun `bootstrap.sh` on an existing instance. With `edge/.bo
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 ./edge/upgrade.sh
 ```
 
@@ -112,7 +112,7 @@ Without `.bootstrap.env`, provide the instance name, region and AK/SK:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -125,7 +125,7 @@ If the existing `WORKER_TOKEN` is unavailable, there is no need to recover it. R
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -202,10 +202,10 @@ Run:
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.7
+  ./scripts/build-skill-release.sh v0.1.8
 ```
 
-This produces `pool-supabase-deploy-v0.1.7.zip` and its `.sha256`. The archive
+This produces `pool-supabase-deploy-v0.1.8.zip` and its `.sha256`. The archive
 contains `pool-supabase-deploy` (with bundled `poolctl` and wrapper script) and
 `rds-supabase-builder`. UI builds stage
 the same package under `frontend/public/skills/`, so `pool-ui` can serve it

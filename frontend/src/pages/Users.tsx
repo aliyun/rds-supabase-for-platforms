@@ -37,6 +37,11 @@ export function UsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<PlatformUser | null>(null);
+  const [keyword, setKeyword] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [modeFilter, setModeFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const loadRequests = async () => {
     try {
@@ -87,6 +92,21 @@ export function UsersPage() {
     }
   };
 
+  const toggleEnabled = async (item: PlatformUser) => {
+    const disabling = item.enabled;
+    if (disabling && !window.confirm(`确认停用账号「${item.display_name || item.username}」？停用后该账号无法登录门户，数据保留，可随时重新启用。`)) return;
+    setBusyId(item.id);
+    try {
+      await api.updatePlatformUser(item.id, { enabled: !disabling });
+      push("success", disabling ? "账号已停用" : "账号已启用");
+      void load();
+    } catch (err) {
+      push("error", err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const counts = useMemo(
     () => ({
       admin: users.filter((item) => item.role === "admin").length,
@@ -99,12 +119,33 @@ export function UsersPage() {
     [users],
   );
 
+  const filteredUsers = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    return users.filter((item) => {
+      if (roleFilter && item.role !== roleFilter) return false;
+      if (modeFilter && item.role === "user" && (item.portal_mode || "sites") !== modeFilter) return false;
+      if (modeFilter && item.role === "admin") return false;
+      if (statusFilter === "enabled" && !item.enabled) return false;
+      if (statusFilter === "disabled" && item.enabled) return false;
+      if (kw && !`${item.username} ${item.display_name || ""}`.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+  }, [users, keyword, roleFilter, modeFilter, statusFilter]);
+
+  const hasFilter = Boolean(keyword || roleFilter || modeFilter || statusFilter);
+  const resetFilter = () => {
+    setKeyword("");
+    setRoleFilter("");
+    setModeFilter("");
+    setStatusFilter("");
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="label-eyebrow">PLATFORM / IDENTITY</div>
-          <h1 className="display-title mt-1 text-2xl font-semibold text-white">平台账号</h1>
+          <h1 className="display-title mt-1 text-2xl font-semibold text-slate-100">平台账号</h1>
           <p className="mt-1 text-xs text-slate-500">
             管理员使用完整控制台；使用者只能进入独立门户申请和归还实例，不能访问云资源管理、成本或删除能力。
           </p>
@@ -193,14 +234,64 @@ export function UsersPage() {
           <div className="display-title text-sm text-slate-200">账号列表</div>
           <span className="text-[10px] text-slate-500">密码仅保存 PBKDF2 哈希，编辑时不回显</span>
         </div>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-edge px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[12px] text-slate-500">关键词</span>
+            <div className="w-[200px]">
+              <Input
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+                placeholder="用户名 / 姓名"
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[12px] text-slate-500">角色</span>
+            <div className="w-[120px]">
+              <Select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+                <option value="">全部</option>
+                <option value="user">使用者</option>
+                <option value="admin">管理员</option>
+              </Select>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[12px] text-slate-500">门户模式</span>
+            <div className="w-[120px]">
+              <Select value={modeFilter} onChange={(event) => setModeFilter(event.target.value)}>
+                <option value="">全部</option>
+                <option value="sites">站点</option>
+                <option value="apps">应用</option>
+              </Select>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[12px] text-slate-500">状态</span>
+            <div className="w-[120px]">
+              <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                <option value="">全部</option>
+                <option value="enabled">启用</option>
+                <option value="disabled">停用</option>
+              </Select>
+            </div>
+          </div>
+          {hasFilter ? (
+            <Button size="sm" variant="ghost" onClick={resetFilter}>
+              重置
+            </Button>
+          ) : null}
+          <span className="ml-auto text-[11px] text-slate-500">
+            共 {filteredUsers.length} / {users.length} 个
+          </span>
+        </div>
         {loading ? (
           <div className="flex justify-center py-20">
             <Spinner size={22} />
           </div>
-        ) : users.length ? (
+        ) : filteredUsers.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1020px] text-left text-xs">
-              <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
+              <thead className="bg-overlay/[0.02] text-[10px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-4 py-2.5 font-normal">账号</th>
                   <th className="px-3 py-2.5 font-normal">角色</th>
@@ -214,7 +305,7 @@ export function UsersPage() {
                 </tr>
               </thead>
               <tbody>
-                {users.map((item) => (
+                {filteredUsers.map((item) => (
                   <tr key={item.id} className="border-t border-edge/60">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
@@ -232,7 +323,7 @@ export function UsersPage() {
                           <div className="flex items-center gap-1.5 text-[12px] text-slate-200">
                             {item.display_name}
                             {currentUser?.id === item.id ? (
-                              <Badge className="border-edge bg-white/[0.03] text-slate-400">当前账号</Badge>
+                              <Badge className="border-edge bg-overlay/[0.03] text-slate-400">当前账号</Badge>
                             ) : null}
                           </div>
                           <div className="mono text-[10px] text-slate-600">{item.username}</div>
@@ -266,7 +357,7 @@ export function UsersPage() {
                         className={
                           item.allocation_mode === "per_space"
                             ? "border-violet/25 bg-violet/[0.07] text-violet"
-                            : "border-edge bg-white/[0.03] text-slate-400"
+                            : "border-edge bg-overlay/[0.03] text-slate-400"
                         }
                       >
                         {item.allocation_mode === "per_space" ? "个人空间" : "按应用"}
@@ -307,14 +398,27 @@ export function UsersPage() {
                     </td>
                     <td className="px-3 py-3 text-[10px] text-slate-500">{formatDateTime(item.created_at)}</td>
                     <td className="px-3 py-3 text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={<KeyRound size={12} />}
-                        onClick={() => setEditTarget(item)}
-                      >
-                        编辑
-                      </Button>
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        {currentUser?.id !== item.id ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyId === item.id}
+                            className={item.enabled ? "text-rose hover:text-rose" : "text-acid hover:text-acid"}
+                            onClick={() => void toggleEnabled(item)}
+                          >
+                            {item.enabled ? "停用" : "启用"}
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<KeyRound size={12} />}
+                          onClick={() => setEditTarget(item)}
+                        >
+                          编辑
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -324,12 +428,16 @@ export function UsersPage() {
         ) : (
           <EmptyState
             icon={<UsersRound size={26} />}
-            title="还没有平台账号"
-            description="创建使用者账号后，他们即可登录独立门户申请实例。"
+            title={users.length ? "没有匹配的账号" : "还没有平台账号"}
+            description={users.length ? "试试调整筛选条件或关键词。" : "创建使用者账号后，他们即可登录独立门户申请实例。"}
             action={
-              <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setCreateOpen(true)}>
-                创建账号
-              </Button>
+              users.length ? (
+                <Button size="sm" variant="secondary" onClick={resetFilter}>重置筛选</Button>
+              ) : (
+                <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setCreateOpen(true)}>
+                  创建账号
+                </Button>
+              )
             }
           />
         )}
@@ -521,7 +629,7 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
             {error}
           </div>
         ) : null}
-        <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
+        <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5 text-[10px] leading-5 text-slate-500">
           门户模式创建后不做资源迁移；站点模式默认个人空间，也可改为按账号配额。使用者不能访问管理端 API、成本或任务日志。
         </div>
       </div>
@@ -685,7 +793,7 @@ function EditUserModal({
             个人空间回退为按应用属于人工 runbook：需先归还并清理空间内实例、归档空间，再由维护人员在数据库中切换模式。
           </div>
         ) : null}
-        <div className="flex items-center justify-between rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+        <div className="flex items-center justify-between rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
           <div>
             <div className="text-[11px] text-slate-300">允许登录</div>
             <div className="mt-0.5 text-[10px] text-slate-500">停用后现有会话立即失效</div>

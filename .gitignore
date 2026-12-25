@@ -42,3 +42,6 @@ edge/.build/
 # Edge 首次部署生成的本地凭证
 edge/.bootstrap.env
 edge/.bootstrap.env.*
+
+# Python 打包产物
+*.egg-info/

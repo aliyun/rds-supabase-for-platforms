@@ -63,7 +63,7 @@ export function TasksPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="label-eyebrow">OPERATIONS / AUDIT</div>
-          <h1 className="display-title mt-1 text-2xl font-semibold text-white">任务与日志</h1>
+          <h1 className="display-title mt-1 text-2xl font-semibold text-slate-100">任务与日志</h1>
           <p className="mt-1 text-xs text-slate-500">异步任务进度、云端 API 调用记录与失败重试。</p>
         </div>
         <div className="flex items-center gap-2">
@@ -102,7 +102,7 @@ export function TasksPage() {
           />
           {view === "tasks" ? (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-lg border border-edge bg-white/[0.02] p-1">
+              <div className="flex items-center gap-1 rounded-lg border border-edge bg-overlay/[0.02] p-1">
                 {[
                   { value: "all", label: "全部" },
                   { value: "running", label: "进行中" },
@@ -155,7 +155,7 @@ export function TasksPage() {
             {logs.length ? (
               <div className="overflow-x-auto rounded-lg border border-edge">
                 <table className="w-full min-w-[760px] text-left text-[11px]">
-                  <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wider text-slate-500">
+                  <thead className="bg-overlay/[0.03] text-[10px] uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-3 py-2.5 font-normal">动作</th>
                       <th className="px-3 py-2.5 font-normal">产品</th>

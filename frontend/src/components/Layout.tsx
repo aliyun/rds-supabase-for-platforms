@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   Activity,
   Boxes,
+  ChevronDown,
   Database,
   Gauge,
   Globe2,
@@ -12,34 +14,42 @@ import {
   Settings2,
   UsersRound,
   Wallet,
+  Wand2,
   Wifi,
   WifiOff,
 } from "lucide-react";
 import { useAppData } from "../lib/store";
+import { useAuth } from "../lib/auth";
 import { cx, relativeTime } from "../lib/format";
 import { Badge, Button, StatusBadge } from "./ui";
 import { UserMenu } from "./UserMenu";
 
-const NAV_ITEMS = [
+const MAIN_NAV = [
   { to: "/global", label: "全局总览", icon: Globe2, eyebrow: "GLOBAL" },
+  { to: "/sites", label: "站点管理", icon: Globe2, eyebrow: "SITES" },
+  { to: "/users", label: "平台账号", icon: UsersRound, eyebrow: "IDENTITY" },
+  { to: "/setup", label: "初始化向导", icon: Wand2, eyebrow: "SETUP" },
+  { to: "/settings", label: "设置与预检", icon: Settings2, eyebrow: "SYSTEM" },
+];
+
+const ADVANCED_NAV = [
   { to: "/", label: "地域总览", icon: LayoutDashboard, eyebrow: "OVERVIEW" },
   { to: "/pools", label: "地域与资源池", icon: Layers, eyebrow: "POOLS" },
   { to: "/instances", label: "实例管理", icon: Boxes, eyebrow: "INSTANCES" },
-  { to: "/sites", label: "站点管理", icon: Globe2, eyebrow: "SITES" },
   { to: "/capacity", label: "容量管理", icon: Gauge, eyebrow: "CAPACITY" },
   { to: "/tasks", label: "任务与日志", icon: ScrollText, eyebrow: "OPERATIONS" },
-  { to: "/users", label: "平台账号", icon: UsersRound, eyebrow: "IDENTITY" },
   { to: "/billing", label: "池成本", icon: Wallet, eyebrow: "COST" },
-  { to: "/settings", label: "设置与预检", icon: Settings2, eyebrow: "SYSTEM" },
 ];
+
+const NAV_ITEMS = [...MAIN_NAV, ...ADVANCED_NAV];
 
 export function PoolMark() {
   return (
     <svg width="38" height="38" viewBox="0 0 48 48" fill="none" aria-hidden>
       <defs>
         <linearGradient id="pg" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#22d3ee" />
-          <stop offset="1" stopColor="#a3e635" />
+          <stop stopColor="#1677ff" />
+          <stop offset="1" stopColor="#52c41a" />
         </linearGradient>
       </defs>
       <path d="M24 3 42.5 13.5v21L24 45 5.5 34.5v-21L24 3Z" stroke="url(#pg)" strokeWidth="1.4" opacity=".75" />
@@ -51,15 +61,20 @@ export function PoolMark() {
 }
 
 export function Layout() {
+  const { uiMode } = useAuth();
   const { overview, connected, refreshing, refreshAll, lastUpdated, regions, regionId, setRegion, loading } =
     useAppData();
   const location = useLocation();
+  const [advOpen, setAdvOpen] = useState(() => localStorage.getItem("pool-nav-advanced") === "1");
+  useEffect(() => {
+    localStorage.setItem("pool-nav-advanced", advOpen ? "1" : "0");
+  }, [advOpen]);
   const cloudMode = overview?.cloud_mode ?? "mock";
   const configured = overview?.configured ?? false;
   const waiting = loading && !overview;
   const modeLabel = waiting ? "连接中" : cloudMode === "real" ? "真实调用" : "模拟模式";
   const modeBadge = waiting
-    ? "border-edge bg-white/[0.03] text-slate-400"
+    ? "border-edge bg-overlay/[0.03] text-slate-400"
     : cloudMode === "real"
       ? "border-acid/30 bg-acid/10 text-acid"
       : "border-cyan/30 bg-cyan/10 text-cyan-300";
@@ -69,6 +84,45 @@ export function Layout() {
   const current = NAV_ITEMS.find((item) =>
     item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to),
   );
+  const liteMode = uiMode === "lite";
+  const primaryNav = liteMode ? MAIN_NAV : NAV_ITEMS;
+
+  const renderNavItem = (item: (typeof NAV_ITEMS)[number]) => (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      end={item.to === "/"}
+      className={({ isActive }) =>
+        cx(
+          "group relative flex items-center gap-3 rounded-lg px-3 py-2.5 transition-all duration-200",
+          isActive
+            ? "bg-cyan/10 text-cyan-500 shadow-[inset_0_0_0_1px_rgba(22,119,255,.18)]"
+            : "text-slate-400 hover:bg-overlay/[0.045] hover:text-slate-200",
+        )
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <span
+            className={cx(
+              "absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-full transition-all",
+              isActive ? "bg-cyan-400" : "bg-transparent",
+            )}
+          />
+          <item.icon
+            size={16}
+            className={isActive ? "text-cyan-400" : "text-slate-500 group-hover:text-slate-300"}
+          />
+          <div className="flex flex-1 items-center justify-between">
+            <span className="text-[13px]">{item.label}</span>
+            <span className="text-[9px] tracking-[0.16em] text-slate-600 group-hover:text-slate-500">
+              {item.eyebrow}
+            </span>
+          </div>
+        </>
+      )}
+    </NavLink>
+  );
 
   return (
     <div className="flex min-h-screen">
@@ -76,48 +130,26 @@ export function Layout() {
         <div className="flex items-center gap-3 px-5 py-5">
           <PoolMark />
           <div>
-            <div className="display-title text-[14px] font-semibold tracking-wide text-white">RDS Supabase</div>
+            <div className="display-title text-[14px] font-semibold tracking-wide text-slate-100">RDS Supabase</div>
             <div className="text-[9px] uppercase tracking-[0.18em] text-slate-400">For Platforms</div>
           </div>
         </div>
         <div className="mx-4 mb-2 h-px bg-gradient-to-r from-transparent via-edge to-transparent" />
-        <nav className="flex flex-1 flex-col gap-1 px-3 py-3">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/"}
-              className={({ isActive }) =>
-                cx(
-                  "group relative flex items-center gap-3 rounded-lg px-3 py-2.5 transition-all duration-200",
-                  isActive
-                    ? "bg-cyan/[0.08] text-white shadow-[inset_0_0_0_1px_rgba(34,211,238,.14)]"
-                    : "text-slate-400 hover:bg-white/[0.045] hover:text-slate-200",
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <span
-                    className={cx(
-                      "absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-full transition-all",
-                      isActive ? "bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,.9)]" : "bg-transparent",
-                    )}
-                  />
-                  <item.icon
-                    size={16}
-                    className={isActive ? "text-cyan-400" : "text-slate-500 group-hover:text-slate-300"}
-                  />
-                  <div className="flex flex-1 items-center justify-between">
-                    <span className="text-[13px]">{item.label}</span>
-                    <span className="text-[9px] tracking-[0.16em] text-slate-600 group-hover:text-slate-500">
-                      {item.eyebrow}
-                    </span>
-                  </div>
-                </>
-              )}
-            </NavLink>
-          ))}
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-3">
+          {primaryNav.map(renderNavItem)}
+          {liteMode ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setAdvOpen((value) => !value)}
+                className="mt-2 flex items-center justify-between rounded-lg px-3 py-2 text-[11px] text-slate-500 transition-colors hover:bg-overlay/[0.04] hover:text-slate-300"
+              >
+                <span className="tracking-[0.16em]">高级运维</span>
+                <ChevronDown size={14} className={cx("transition-transform", advOpen && "rotate-180")} />
+              </button>
+              {advOpen ? ADVANCED_NAV.map(renderNavItem) : null}
+            </>
+          ) : null}
         </nav>
         <div className="space-y-3 border-t border-edge px-4 py-4">
           <div className="flex items-center justify-between text-[10px] text-slate-400">
@@ -136,7 +168,7 @@ export function Layout() {
             <Badge
               className={
                 waiting
-                  ? "border-edge bg-white/[0.03] text-slate-400"
+                  ? "border-edge bg-overlay/[0.03] text-slate-400"
                   : cloudMode === "real"
                     ? "border-acid/30 bg-acid/10 text-acid"
                     : "border-cyan/30 bg-cyan/10 text-cyan-300"
@@ -159,7 +191,7 @@ export function Layout() {
               </div>
               <div>
                 <div className="label-eyebrow">{current?.eyebrow ?? "FOR PLATFORMS"}</div>
-                <div className="display-title text-lg font-semibold text-white">{current?.label ?? "总览"}</div>
+                <div className="display-title text-lg font-semibold text-slate-100">{current?.label ?? "总览"}</div>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -244,7 +276,7 @@ function SetupBanner() {
         <StatusBadge status="Creating" />
         <span>控制面元数据库尚未配置，实例与任务页面不可用。请先完成初始化向导。</span>
       </div>
-      <NavLink to="/settings">
+      <NavLink to="/setup">
         <Button size="sm" variant="primary">
           打开初始化向导
         </Button>

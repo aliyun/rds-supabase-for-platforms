@@ -44,7 +44,7 @@ export function TagEditor({
           </div>
         ))
       ) : (
-        <div className="rounded-lg border border-dashed border-edge bg-white/[0.01] px-3 py-2 text-[10px] text-slate-500">
+        <div className="rounded-lg border border-dashed border-edge bg-overlay/[0.01] px-3 py-2 text-[10px] text-slate-500">
           暂无标签
         </div>
       )}

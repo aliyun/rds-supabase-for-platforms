@@ -73,7 +73,7 @@ export function BillingPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="label-eyebrow">COST / PG SPEND</div>
-          <h1 className="display-title mt-1 text-2xl font-semibold text-white">
+          <h1 className="display-title mt-1 text-2xl font-semibold text-slate-100">
             冷热池成本
             <span className="ml-2 align-middle text-sm font-normal text-cyan-300">
               {region?.name || regionId || "未选择地域"}
@@ -117,13 +117,13 @@ export function BillingPage() {
               <LockKeyhole size={20} />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="display-title text-sm text-white">
+              <div className="display-title text-sm text-slate-100">
                 {data.reason === "NO_PERMISSION" ? "暂无 PG 费用数据" : "PG 费用暂不可用"}
               </div>
               <p className="mt-2 text-[11px] leading-6 text-slate-400">{data.message}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Badge className="border-amber/25 bg-amber/[0.07] text-amber">AliyunBSSReadOnlyAccess</Badge>
-                <Badge className="border-edge bg-white/[0.03] text-slate-400">
+                <Badge className="border-edge bg-overlay/[0.03] text-slate-400">
                   账号 <span className="mono">{data.account_id || "—"}</span>
                 </Badge>
               </div>
@@ -143,7 +143,7 @@ export function BillingPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="label-eyebrow">{month} PG SPEND</div>
-                  <div className="display-title mt-2 text-4xl font-semibold text-white">
+                  <div className="display-title mt-2 text-4xl font-semibold text-slate-100">
                     {money(data.total_pretax, currency)}
                   </div>
                   <div className="mt-2 text-[11px] text-slate-400">
@@ -157,11 +157,11 @@ export function BillingPage() {
                 </span>
               </div>
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+                <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
                   <div className="text-[10px] text-slate-500">按量费用</div>
                   <div className="mono mt-1 text-sm text-cyan-300">{money(data.payg_total, currency)}</div>
                 </div>
-                <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2.5">
+                <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2.5">
                   <div className="text-[10px] text-slate-500">包月费用</div>
                   <div className="mono mt-1 text-sm text-violet">{money(data.subscription_total, currency)}</div>
                 </div>
@@ -200,7 +200,7 @@ export function BillingPage() {
             {items.length ? (
               <div className="mt-3 overflow-x-auto rounded-lg border border-edge">
                 <table className="w-full min-w-[940px] text-left text-[11px]">
-                  <thead className="bg-white/[0.03] text-[10px] text-slate-500">
+                  <thead className="bg-overlay/[0.03] text-[10px] text-slate-500">
                     <tr>
                       <th className="px-3 py-2.5 font-normal">角色</th>
                       <th className="px-3 py-2.5 font-normal">计费方式</th>
@@ -242,7 +242,7 @@ export function BillingPage() {
             {(allocations.length || unallocated.total_pretax || items.length) ? (
               <div className="mt-3 overflow-x-auto rounded-lg border border-edge">
                 <table className="w-full min-w-[900px] text-left text-[11px]">
-                  <thead className="bg-white/[0.03] text-[10px] text-slate-500">
+                  <thead className="bg-overlay/[0.03] text-[10px] text-slate-500">
                     <tr>
                       <th className="px-3 py-2.5 font-normal">使用者</th>
                       <th className="px-3 py-2.5 text-right font-normal">实例数</th>
@@ -263,16 +263,16 @@ export function BillingPage() {
                         onToggle={() => toggleUser(item.user_id)}
                       />
                     ))}
-                    <tr className="border-t border-edge/60 bg-white/[0.02]">
+                    <tr className="border-t border-edge/60 bg-overlay/[0.02]">
                       <td className="px-3 py-2.5">
                         <div className="flex items-start gap-2">
-                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-edge/70 bg-white/[0.02] text-slate-500">
+                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-edge/70 bg-overlay/[0.02] text-slate-500">
                             <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
                           </span>
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-slate-200">平台承担 / 未分摊</span>
-                              <Badge className="border-edge bg-white/[0.03] text-slate-400">平台</Badge>
+                              <Badge className="border-edge bg-overlay/[0.03] text-slate-400">平台</Badge>
                             </div>
                             <div className="mt-0.5 text-[10px] text-slate-500">
                               无主单租 {money(unallocated.single_pretax, currency)} · 无主共享 {money(unallocated.shared_pretax, currency)} · 舍入/其他 {money(unallocated.rounding_pretax, currency)}
@@ -347,7 +347,7 @@ function AllocationRow({
               type="button"
               onClick={onToggle}
               disabled={!hasDetails}
-              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-edge/70 bg-white/[0.02] text-slate-400 transition-colors enabled:hover:border-cyan/40 enabled:hover:text-cyan-300 disabled:cursor-default disabled:text-slate-600"
+              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-edge/70 bg-overlay/[0.02] text-slate-400 transition-colors enabled:hover:border-cyan/40 enabled:hover:text-cyan-300 disabled:cursor-default disabled:text-slate-600"
               aria-label={expanded ? "收起明细" : "展开明细"}
             >
               {hasDetails ? (
@@ -376,7 +376,7 @@ function AllocationRow({
         </td>
       </tr>
       {expanded && hasDetails ? (
-        <tr className="border-t border-edge/40 bg-white/[0.015]">
+        <tr className="border-t border-edge/40 bg-overlay/[0.015]">
           <td colSpan={6} className="px-3 py-2.5">
             <div className="ml-7 space-y-2">
               {details.map((detail) => (
@@ -392,7 +392,7 @@ function AllocationRow({
                             ? "border-cyan/25 bg-cyan/[0.08] text-cyan-300"
                             : detail.kind === "application"
                               ? "border-violet/25 bg-violet/[0.08] text-violet"
-                              : "border-edge bg-white/[0.03] text-slate-400"
+                              : "border-edge bg-overlay/[0.03] text-slate-400"
                         }
                       >
                         {detail.kind === "site" ? "站点" : detail.kind === "application" ? "应用" : "资源"}
@@ -470,7 +470,7 @@ function BillingTypeBadge({ type }: { type: PoolCostItem["billing_type"] }) {
     return <Badge className="border-amber/25 bg-amber/[0.08] text-amber">混合</Badge>;
   }
   if (type === "unknown") {
-    return <Badge className="border-edge bg-white/[0.03] text-slate-400">未知</Badge>;
+    return <Badge className="border-edge bg-overlay/[0.03] text-slate-400">未知</Badge>;
   }
   return <span className="text-slate-500">—</span>;
 }

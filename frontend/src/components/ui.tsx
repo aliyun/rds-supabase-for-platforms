@@ -19,12 +19,12 @@ type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-cyan-400 text-ink-950 font-semibold hover:bg-cyan-300 shadow-[0_0_26px_rgba(34,211,238,.28)] border border-cyan-300/40",
+    "bg-cyan-400 text-slate-100 font-semibold hover:bg-cyan-500 border border-cyan-400",
   secondary:
-    "border border-edge bg-white/[0.03] text-slate-200 hover:border-cyan/40 hover:text-white hover:bg-white/[0.055]",
-  ghost: "text-slate-400 hover:text-white hover:bg-white/[0.05] border border-transparent",
+    "border border-edge bg-surface text-slate-200 hover:border-cyan/50 hover:text-cyan-500 hover:bg-cyan/[0.04]",
+  ghost: "text-slate-400 hover:text-slate-100 hover:bg-overlay/[0.04] border border-transparent",
   danger: "border border-rose/35 bg-rose/10 text-rose hover:bg-rose/20 hover:border-rose/60",
-  acid: "bg-acid text-ink-950 font-semibold hover:bg-lime-300 shadow-[0_0_26px_rgba(163,230,53,.24)] border border-lime-300/40",
+  acid: "bg-acid text-slate-100 font-semibold hover:bg-acid/90 border border-acid",
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
@@ -79,16 +79,7 @@ export function Card({
   noCorners?: boolean;
   glow?: "cyan" | "acid" | "violet" | "rose" | "none";
 }) {
-  const glowClass =
-    glow === "cyan"
-      ? "shadow-[0_0_40px_rgba(34,211,238,.08)]"
-      : glow === "acid"
-        ? "shadow-[0_0_40px_rgba(163,230,53,.08)]"
-        : glow === "violet"
-          ? "shadow-[0_0_40px_rgba(129,140,248,.08)]"
-          : glow === "rose"
-            ? "shadow-[0_0_40px_rgba(251,113,133,.08)]"
-            : "";
+  const glowClass = glow && glow !== "none" ? "shadow-glow" : "";
   return <div className={cx("panel", !noCorners && "hud-corners", glowClass, className)}>{children}</div>;
 }
 
@@ -192,13 +183,13 @@ export function Toggle({
       <span
         className={cx(
           "relative h-5 w-9 rounded-full border transition-colors duration-200",
-          checked ? "border-cyan/50 bg-cyan/25" : "border-edge bg-white/[0.04]",
+          checked ? "border-cyan/50 bg-cyan/25" : "border-edge bg-overlay/[0.04]",
         )}
       >
         <span
           className={cx(
             "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all duration-200",
-            checked ? "left-[18px] bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,.7)]" : "left-0.5 bg-slate-500",
+            checked ? "left-[18px] bg-cyan-400" : "left-0.5 bg-slate-500",
           )}
         />
       </span>
@@ -217,15 +208,15 @@ export function Progress({
   className?: string;
 }) {
   const toneClass = {
-    cyan: "bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,.6)]",
-    acid: "bg-acid shadow-[0_0_12px_rgba(163,230,53,.55)]",
-    amber: "bg-amber shadow-[0_0_12px_rgba(245,158,11,.55)]",
-    rose: "bg-rose shadow-[0_0_12px_rgba(251,113,133,.55)]",
-    violet: "bg-violet shadow-[0_0_12px_rgba(129,140,248,.55)]",
+    cyan: "bg-cyan-400",
+    acid: "bg-acid",
+    amber: "bg-amber",
+    rose: "bg-rose",
+    violet: "bg-violet",
     slate: "bg-slate-500",
   }[tone];
   return (
-    <div className={cx("h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]", className)}>
+    <div className={cx("h-1.5 w-full overflow-hidden rounded-full bg-overlay/[0.06]", className)}>
       <div
         className={cx("h-full rounded-full transition-all duration-500", toneClass)}
         style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
@@ -293,21 +284,21 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
-      <div className="absolute inset-0 bg-ink-950/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={onClose} />
       <div
         className={cx(
-          "panel hud-corners relative w-full animate-rise overflow-hidden shadow-[0_30px_120px_rgba(0,0,0,.6)]",
+          "panel hud-corners relative w-full animate-rise overflow-hidden shadow-[0_12px_48px_rgba(0,0,0,.14)]",
           width,
         )}
       >
         <div className="flex items-start justify-between border-b border-edge px-5 py-4">
           <div>
-            <div className="display-title text-base text-white">{title}</div>
+            <div className="display-title text-base text-slate-100">{title}</div>
             {subtitle ? <div className="mt-1 text-xs text-slate-500">{subtitle}</div> : null}
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-1 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="rounded-md p-1 text-slate-500 transition-colors hover:bg-overlay/[0.06] hover:text-slate-100"
           >
             <X size={16} />
           </button>
@@ -354,21 +345,21 @@ export function Drawer({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-ink-950/70 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={onClose} />
       <div
         className={cx(
-          "panel relative h-full w-full animate-rise overflow-hidden rounded-none border-y-0 border-r-0 shadow-[-30px_0_80px_rgba(0,0,0,.5)]",
+          "panel relative h-full w-full animate-rise overflow-hidden rounded-none border-y-0 border-r-0 shadow-[-12px_0_40px_rgba(0,0,0,.10)]",
           width,
         )}
       >
         <div className="flex items-start justify-between border-b border-edge px-5 py-4">
           <div>
-            <div className="display-title text-base text-white">{title}</div>
+            <div className="display-title text-base text-slate-100">{title}</div>
             {subtitle ? <div className="mt-1 text-xs text-slate-500">{subtitle}</div> : null}
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-1 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="rounded-md p-1 text-slate-500 transition-colors hover:bg-overlay/[0.06] hover:text-slate-100"
           >
             <X size={16} />
           </button>
@@ -392,7 +383,7 @@ export function Tabs<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cx("inline-flex items-center gap-1 rounded-lg border border-edge bg-white/[0.025] p-1", className)}>
+    <div className={cx("inline-flex items-center gap-1 rounded-lg border border-edge bg-overlay/[0.025] p-1", className)}>
       {tabs.map((tab) => (
         <button
           key={tab.value}
@@ -400,7 +391,7 @@ export function Tabs<T extends string>({
           className={cx(
             "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition-all",
             value === tab.value
-              ? "bg-cyan/15 text-cyan-300 shadow-[inset_0_0_0_1px_rgba(34,211,238,.2)]"
+              ? "bg-cyan/10 text-cyan-500 shadow-[inset_0_0_0_1px_rgba(22,119,255,.25)]"
               : "text-slate-500 hover:text-slate-300",
           )}
         >
@@ -409,7 +400,7 @@ export function Tabs<T extends string>({
             <span
               className={cx(
                 "rounded px-1 text-[10px]",
-                value === tab.value ? "bg-cyan/20 text-cyan-200" : "bg-white/[0.06] text-slate-500",
+                value === tab.value ? "bg-cyan/20 text-cyan-200" : "bg-overlay/[0.06] text-slate-500",
               )}
             >
               {tab.count}
@@ -475,7 +466,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               </span>
               <span className="flex-1 leading-5 text-slate-300">{item.message}</span>
               <button
-                className="text-slate-600 transition-colors hover:text-white"
+                className="text-slate-600 transition-colors hover:text-slate-100"
                 onClick={() => setItems((prev) => prev.filter((i) => i.id !== item.id))}
               >
                 <X size={13} />

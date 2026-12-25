@@ -571,13 +571,13 @@ export function InstanceDrawer({
                       { label: "VPC 连接串", value: instance.vpc_connection },
                       { label: "公网连接串", value: instance.public_connection },
                     ].map((item) => (
-                      <div key={item.label} className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2">
+                      <div key={item.label} className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2">
                         <div className="text-[10px] text-slate-500">{item.label}</div>
                         <div className="mt-1 flex items-center justify-between gap-2">
                           <span className="mono break-all text-[11px] text-slate-300">{item.value || "未开启"}</span>
                           {item.value ? (
                             <button
-                              className="shrink-0 rounded p-1 text-slate-500 hover:bg-white/[0.06] hover:text-cyan-300"
+                              className="shrink-0 rounded p-1 text-slate-500 hover:bg-overlay/[0.06] hover:text-cyan-300"
                               onClick={() => void copy(item.value!, item.label)}
                             >
                               <Copy size={12} />
@@ -590,7 +590,7 @@ export function InstanceDrawer({
                   {endpoints?.instance_endpoints?.length ? (
                     <div className="mt-4 overflow-hidden rounded-lg border border-edge">
                       <table className="w-full text-[11px]">
-                        <thead className="bg-white/[0.03] text-slate-500">
+                        <thead className="bg-overlay/[0.03] text-slate-500">
                           <tr>
                             <th className="px-3 py-2 text-left font-normal">类型</th>
                             <th className="px-3 py-2 text-left font-normal">连接地址</th>
@@ -671,7 +671,7 @@ export function InstanceDrawer({
                       ].map(([label, value]) => (
                         <div
                           key={label}
-                          className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-white/[0.02] px-3 py-2"
+                          className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2"
                         >
                           <span className="text-slate-500">{label}</span>
                           <span className="mono break-all text-right text-slate-400">{value || "—"}</span>
@@ -902,7 +902,7 @@ export function InstanceDrawer({
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-edge bg-white/[0.02] px-3 py-2">
+    <div className="rounded-lg border border-edge bg-overlay/[0.02] px-3 py-2">
       <div className="text-[10px] text-slate-500">{label}</div>
       <div className="mono mt-1 text-sm text-slate-200">{value}</div>
     </div>

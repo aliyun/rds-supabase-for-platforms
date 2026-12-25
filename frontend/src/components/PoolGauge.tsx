@@ -25,8 +25,8 @@ export function PoolGauge({
   const sweep = 0.75;
   const outerFraction = max > 0 ? Math.min(1, total / max) : 0;
   const innerFraction = target > 0 ? Math.min(1, available / target) : 0;
-  const outerColor = accent === "cyan" ? "#22d3ee" : "#818cf8";
-  const innerColor = accent === "cyan" ? "#a3e635" : "#22d3ee";
+  const outerColor = accent === "cyan" ? "#1677ff" : "#722ed1";
+  const innerColor = accent === "cyan" ? "#52c41a" : "#1677ff";
 
   return (
     <div className="relative" style={{ width: size, height: size }}>
@@ -101,7 +101,7 @@ export function PoolGauge({
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <div className="label-eyebrow">IDLE READY</div>
-        <div className="display-title mt-1 flex items-baseline gap-1 text-white">
+        <div className="display-title mt-1 flex items-baseline gap-1 text-slate-100">
           <span className="text-4xl font-semibold leading-none" style={{ color: innerColor }}>
             {available}
           </span>
@@ -129,7 +129,7 @@ export function StatusDistribution({ byStatus }: { byStatus: Record<string, numb
   }
   return (
     <div className="space-y-2">
-      <div className="flex h-2 overflow-hidden rounded-full bg-white/[0.04]">
+      <div className="flex h-2 overflow-hidden rounded-full bg-overlay/[0.04]">
         {entries.map(([status, value]) => (
           <div
             key={status}

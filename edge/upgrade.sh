@@ -104,7 +104,7 @@ fi
 # Existing installations keep their saved UI mode and release tag.
 export SUPABASE_URL SUPABASE_SERVICE_KEY WORKER_TOKEN
 export DEPLOY_UI="${DEPLOY_UI:-release}"
-export POOL_UI_RELEASE_TAG="${CALLER_UI_TAG:-${POOL_UI_RELEASE_TAG:-v0.1.7}}"
+export POOL_UI_RELEASE_TAG="${CALLER_UI_TAG:-${POOL_UI_RELEASE_TAG:-v0.1.8}}"
 [ -n "${POOL_UI_RELEASE_REPO:-}" ] && export POOL_UI_RELEASE_REPO
 [ -n "${POOL_UI_RELEASE_URL:-}" ] && export POOL_UI_RELEASE_URL
 [ -n "${POOL_UI_RELEASE_CHECKSUM_URL:-}" ] && export POOL_UI_RELEASE_CHECKSUM_URL

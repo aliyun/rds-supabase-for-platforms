@@ -1,19 +1,34 @@
 import { useState, type FormEvent } from "react";
-import { KeyRound, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { KeyRound, LogOut, Moon, ShieldCheck, Sun, UserRound } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { Button, Field, Input, Modal, useToast } from "./ui";
 
 export function UserMenu({ compact = false }: { compact?: boolean }) {
-  const { user, logout, changePassword } = useAuth();
+  const { user, logout, changePassword, uiMode, updateUiMode } = useAuth();
   const { push } = useToast();
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
+  const [switchingMode, setSwitchingMode] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!user) return null;
+
+  const toggleUiMode = async () => {
+    if (switchingMode) return;
+    setSwitchingMode(true);
+    const next = uiMode === "lite" ? "full" : "lite";
+    try {
+      await updateUiMode(next);
+      push("success", next === "lite" ? "已切换到简洁版" : "已切换到完整版");
+    } catch (err) {
+      push("error", err instanceof Error ? err.message : String(err));
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
 
   const submitPassword = async (event: FormEvent) => {
     event.preventDefault();
@@ -39,7 +54,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <div className="flex items-center gap-1.5 rounded-lg border border-edge bg-white/[0.02] px-2 py-1">
+      <div className="flex items-center gap-1.5 rounded-lg border border-edge bg-overlay/[0.02] px-2 py-1">
         <span className="flex h-6 w-6 items-center justify-center rounded-md bg-cyan/[0.08] text-cyan-300">
           {user.role === "admin" ? <ShieldCheck size={12} /> : <UserRound size={12} />}
         </span>
@@ -50,9 +65,19 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
           </div>
         ) : null}
         <button
+          title={`当前${uiMode === "lite" ? "简洁版" : "完整版"}，点击切换到${uiMode === "lite" ? "完整版" : "简洁版"}`}
+          aria-label={`切换到${uiMode === "lite" ? "完整版" : "简洁版"}`}
+          disabled={switchingMode}
+          onClick={() => void toggleUiMode()}
+          className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-1 text-[10px] text-slate-500 transition-colors hover:bg-overlay/[0.05] hover:text-slate-200 disabled:opacity-50"
+        >
+          {uiMode === "lite" ? <Sun size={12} /> : <Moon size={12} />}
+          <span>{uiMode === "lite" ? "简洁" : "完整"}</span>
+        </button>
+        <button
           title="修改密码"
           onClick={() => setPasswordOpen(true)}
-          className="rounded p-1 text-slate-500 transition-colors hover:bg-white/[0.05] hover:text-slate-200"
+          className="rounded p-1 text-slate-500 transition-colors hover:bg-overlay/[0.05] hover:text-slate-200"
         >
           <KeyRound size={13} />
         </button>

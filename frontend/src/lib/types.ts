@@ -389,6 +389,7 @@ export interface Overview {
 export type TaskStatus = "pending" | "running" | "succeeded" | "failed";
 
 export type PlatformRole = "admin" | "user";
+export type UiMode = "full" | "lite";
 export type AllocationMode = "per_app" | "per_space";
 
 export interface PlatformUser {
@@ -400,6 +401,7 @@ export interface PlatformUser {
   portal_mode?: PortalMode;
   allocation_mode: AllocationMode;
   instance_quota: number;
+  ui_mode?: UiMode;
   created_at: string | null;
   last_login_at: string | null;
   used_instances?: number;

@@ -19,7 +19,7 @@ The deployment script does not create the control-plane instance.
 
 ```bash
 export DEPLOY_UI="release"
-export POOL_UI_RELEASE_TAG="v0.1.7"
+export POOL_UI_RELEASE_TAG="v0.1.8"
 
 export INSTANCE_NAME="ra-supabase-xxxxxxxx"
 export POOL_ADMIN_PASSWORD="<strong-password>"
@@ -51,7 +51,7 @@ performs a health check.
 ### UI deployment modes
 
 Customer deployments use a prebuilt GitHub Release artifact and do not require
-Node/npm. The corresponding release must contain `pool-ui-v0.1.7.ts` and its
+Node/npm. The corresponding release must contain `pool-ui-v0.1.8.ts` and its
 `.sha256`; the script verifies the checksum and aborts on mismatch.
 
 For source development or release building, use `DEPLOY_UI=source` (requires
@@ -65,13 +65,13 @@ To update only the API, use `DEPLOY_UI=0`. Build release assets with:
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-ui-release.sh v0.1.7
+  ./scripts/build-ui-release.sh v0.1.8
 ```
 
 Providing the builder package stages the complete skill archive under
 `frontend/public/skills/` so `pool-ui` can serve it same-origin. Without it the
 UI still builds normally, but the portal hides the optional download entry.
-Then upload `edge/.build/release/pool-ui-v0.1.7.ts` and `.sha256` to the
+Then upload `edge/.build/release/pool-ui-v0.1.8.ts` and `.sha256` to the
 corresponding GitHub Release. `POOL_UI_RELEASE_REPO` and
 `POOL_UI_RELEASE_URL` can override the default download location.
 
@@ -79,10 +79,10 @@ Package the agent deployment skill separately:
 
 ```bash
 RDS_SUPABASE_BUILDER_ZIP=/path/to/rds-supabase-builder-v1.1.3.zip \
-  ./scripts/build-skill-release.sh v0.1.7
+  ./scripts/build-skill-release.sh v0.1.8
 ```
 
-Upload `pool-supabase-deploy-v0.1.7.zip` and `.sha256`. The archive contains
+Upload `pool-supabase-deploy-v0.1.8.zip` and `.sha256`. The archive contains
 `pool-supabase-deploy` (with bundled `poolctl` and wrapper script) and
 `rds-supabase-builder`, with no keys or
 instance addresses. For `DEPLOY_UI=source`, set the same variable to enable the
@@ -102,7 +102,7 @@ portal's optional complete-package download; otherwise the entry is hidden.
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 ./edge/upgrade.sh
 ```
 
@@ -113,15 +113,19 @@ need to be invoked by customers.
 
 To keep the UI settings saved in `.bootstrap.env`, you can also run
 `./edge/upgrade.sh` directly, or change `POOL_UI_RELEASE_TAG` in that file to
-`v0.1.7`. UI configuration precedence is: explicit caller `DEPLOY_UI` /
+`v0.1.8`. UI configuration precedence is: explicit caller `DEPLOY_UI` /
 `POOL_UI_RELEASE_TAG` > values saved in `.bootstrap.env` > `DEPLOY_UI`
 default `release`.
 
-v0.1.7 upgrade notes:
+v0.1.8 upgrade notes:
 
+- The portal adds per-user UI modes `full` (complete dark UI) and `lite` (simplified light UI): site users default to `lite`, app users default to `full`, and admins default to `full`. Users can switch their own mode from the top-right user menu. The first request adds `platform_users.ui_mode` automatically; `PATCH /api/auth/ui-mode` accepts Cookie sessions only (PATs are rejected).
+- Includes the sites-lite capabilities: light enterprise theme, simplified site/admin layouts, the `/setup` initialization wizard, site portal "Connect AI tools" entry, admin site/user filters, and the remote MCP endpoint `/mcp` on `pool-api` (PAT Bearer authentication) with site lifecycle, SQL execution, and function deployment tools.
+- Fixes `pool-api` prewarm to enable Agent Runtime by default when the pool config omits `agent_runtime_enabled`; the first request backfills missing `agent_runtime_enabled` / `allow_user_agent_runtime` keys for existing pools.
+- Uses regional RdsAi/VPC endpoints for `cn-guangzhou`.
 - Site mode always uses the single-tenant pool; saving a `pool_mode` other than `single` is rejected. Existing site resources on shared-pool instances are not migrated automatically; new sites require an enabled single-tenant pool in the configured region.
 - Portal site/app pages provide an Agent create-and-deploy entry. The `pool-supabase-deploy` archive now bundles `poolctl`; `poolctl site-bootstrap` / `app-bootstrap` creates or reuses resources, waits until ready, fetches the deploy context and writes a `0600` `.deploy.env`. Download the latest Skill package from the portal again after upgrading.
-- `upgrade.sh` UI configuration precedence is: explicit `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > values saved in `.bootstrap.env` > defaults (`release` / `v0.1.7`). If `.bootstrap.env` still saves an old tag, pass `POOL_UI_RELEASE_TAG="v0.1.7"` explicitly or update the saved value.
+- `upgrade.sh` UI configuration precedence is: explicit `DEPLOY_UI` / `POOL_UI_RELEASE_TAG` > values saved in `.bootstrap.env` > defaults (`release` / `v0.1.8`). If `.bootstrap.env` still saves an old tag, pass `POOL_UI_RELEASE_TAG="v0.1.8"` explicitly or update the saved value.
 - The first request migrates automatically: adds `sites` and `site_function_snapshots`, plus `platform_users.portal_mode` and `applications.kind`. Existing users with app resources are backfilled to `portal_mode=apps`, other users to `sites`; existing apps stay `kind=app` with no app/site migration.
 - New users default to `sites` + `per_space`; admins can change `portal_mode` when creating or editing users. Site mode also supports `per_app` (`instance_quota=0` is unlimited; exhausted quotas ask the user to contact an admin).
 - After upgrading, configure the default region and sites-per-group limit under Settings → Site mode defaults. Site mode always uses the single-tenant pool and public access by default. App mode keeps using the shared pool or the single-tenant pool according to each region's pool mode.
@@ -135,7 +139,7 @@ and AK/SK:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \
@@ -153,7 +157,7 @@ instance lookup:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 SUPABASE_URL="https://<domain>" \
 SUPABASE_SERVICE_KEY="<service-key>" \
 WORKER_TOKEN="<existing worker token>" \
@@ -171,7 +175,7 @@ re-hooks the scheduler:
 
 ```bash
 DEPLOY_UI="release" \
-POOL_UI_RELEASE_TAG="v0.1.7" \
+POOL_UI_RELEASE_TAG="v0.1.8" \
 INSTANCE_NAME="ra-xxxxxxxx" \
 REGION="cn-shanghai" \
 ALIBABA_CLOUD_ACCESS_KEY_ID="<AK>" \

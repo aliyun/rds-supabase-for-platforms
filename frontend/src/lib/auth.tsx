@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api";
-import type { AuthStatus, PlatformUser } from "./types";
+import type { AuthStatus, PlatformUser, UiMode } from "./types";
 
 interface AuthContextValue {
   status: AuthStatus | null;
@@ -12,6 +12,8 @@ interface AuthContextValue {
   bootstrap: (username: string, password: string, displayName: string) => Promise<PlatformUser>;
   logout: () => Promise<void>;
   changePassword: (oldPassword: string, newPassword: string) => Promise<void>;
+  updateUiMode: (mode: UiMode) => Promise<PlatformUser>;
+  uiMode: UiMode;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -20,6 +22,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const uiMode: UiMode = status?.user?.ui_mode === "lite" ? "lite" : "full";
 
   const refresh = useCallback(async () => {
     try {
@@ -38,6 +41,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    document.documentElement.dataset.uiMode = uiMode;
+  }, [uiMode]);
 
   useEffect(() => {
     const handler = () => {
@@ -96,6 +103,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus((current) => (current ? { ...current, authenticated: true, user: result.user } : current));
   }, []);
 
+  const updateUiMode = useCallback(async (mode: UiMode) => {
+    const result = await api.updateUiMode(mode);
+    setStatus((current) => (current ? { ...current, authenticated: true, user: result.user } : current));
+    return result.user;
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -107,8 +120,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       bootstrap,
       logout,
       changePassword,
+      updateUiMode,
+      uiMode,
     }),
-    [status, loading, error, refresh, login, bootstrap, logout, changePassword],
+    [status, loading, error, refresh, login, bootstrap, logout, changePassword, updateUiMode, uiMode],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
